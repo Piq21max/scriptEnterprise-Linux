@@ -1,0 +1,5 @@
+#!/bin/bash
+# Faux « flatpak » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+echo "    STUB> flatpak $*" >&2
+[[ " $* " == *" --help "* ]] && echo "--no-filter --noninteractive"; exit 0

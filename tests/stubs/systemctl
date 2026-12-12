@@ -1,0 +1,5 @@
+#!/bin/bash
+# Faux « systemctl » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+echo "    STUB> systemctl $*" >&2
+[[ $1 == get-default ]] && echo "${TARGET:-graphical.target}"; exit 0

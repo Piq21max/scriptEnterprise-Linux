@@ -1,0 +1,5 @@
+NAME="Red Hat Enterprise Linux Server"
+ID="rhel"
+VARIANT_ID="server"
+VERSION_ID="7.9"
+PRETTY_NAME="RHEL Server 7.9"

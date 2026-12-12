@@ -1,0 +1,5 @@
+# Fins de ligne Unix obligatoires : un script bash en CRLF ne s'exécute pas
+* text=auto eol=lf
+*.sh text eol=lf
+tests/stubs/* text eol=lf
+tests/stubs-dnf5/* text eol=lf

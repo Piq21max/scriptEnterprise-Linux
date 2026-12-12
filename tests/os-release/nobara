@@ -1,0 +1,5 @@
+NAME="Nobara Linux"
+ID=nobara
+ID_LIKE="fedora"
+VERSION_ID=43
+PRETTY_NAME="Nobara Linux 43"

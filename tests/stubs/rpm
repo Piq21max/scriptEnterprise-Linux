@@ -1,0 +1,5 @@
+#!/bin/bash
+# Faux « rpm » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+if [[ $1 == -E ]]; then case $2 in *rhel*) echo "${RPM_RHEL:-}";; *fedora*) echo "${RPM_FEDORA:-}";; esac; exit 0; fi
+shift; for p in "$@"; do [[ $p == -* ]] && continue; [[ " ${INSTALLED:-} " == *" $p "* ]] || exit 1; done; exit 0

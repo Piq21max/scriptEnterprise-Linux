@@ -1,0 +1,12 @@
+#!/bin/bash
+# Faux « curl » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+[[ " $* " == *" -K "* ]] && cat >/dev/null
+url=${*: -1}
+if [[ $url == */pub/fedora/linux/releases/* ]]; then
+  [[ ${FEDORA_NET:-ok} == fail ]] && { printf 000; exit 28; }
+  v=${url#*/releases/}; v=${v%%/*}
+  [[ " ${FEDORA_RELEASED:-} " == *" $v "* ]] && printf 200 || printf 404; exit 0
+fi
+if [[ " $* " == *" --noproxy "* ]]; then r=${CURL_DIRECT:-fail}; else r=${CURL_PROXY:-ok}; fi
+if [[ $r == ok ]]; then printf 200; else printf 000; exit 28; fi

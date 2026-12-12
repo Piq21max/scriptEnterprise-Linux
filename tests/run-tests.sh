@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  tests/run-tests.sh - Banc de test de ConfigEL.sh, en simulation (-n)
+# -----------------------------------------------------------------------------
+#  Fait croire au script qu'il tourne sur chaque distribution prise en charge
+#  (faux /etc/os-release, fausses commandes dnf, yum, rpm, curl...) et vérifie :
+#    - le code retour attendu (0 = OK, 2 = avertissements, 1 = refus) ;
+#    - l'absence d'erreur bash dans la sortie (commande introuvable, syntaxe...).
+#  Aucun paquet n'est installé, aucun fichier système n'est modifié.
+#
+#  Utilisation : tests/run-tests.sh            (de préférence sans root :
+#                tests/run-tests.sh -v          le journal va alors dans /tmp)
+#    -v : affiche le chemin des journaux de chaque cas.
+#  Prérequis : bash 4.2+, coreutils ; shellcheck facultatif.
+#  Code retour : 0 si tous les cas donnent le résultat attendu, 1 sinon.
+# =============================================================================
+set -o pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SCRIPT="$HERE/../ConfigEL.sh"
+VERBOSE=0; [[ $1 == -v ]] && VERBOSE=1
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/configel-tests.XXXXXX") || exit 1
+trap 'rm -rf -- "$WORK"' EXIT
+# dnf5 est reconnu au lien dnf -> dnf5 : on le recrée ici (Git sous Windows
+# ne conserve pas toujours les liens symboliques).
+mkdir -p "$WORK/dnf5bin"
+cp "$HERE/stubs-dnf5/dnf5" "$WORK/dnf5bin/dnf5"
+ln -s dnf5 "$WORK/dnf5bin/dnf"
+DNF4_PATH="$HERE/stubs:/usr/bin:/bin"
+DNF5_PATH="$WORK/dnf5bin:$HERE/stubs:/usr/bin:/bin"
+
+# Toutes les applications et options, pour parcourir le maximum de code
+# shellcheck disable=SC2054  # virgules voulues : ce sont des listes passées au script
+FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,gh,elrepo,admin,reseau,fail2ban
+      --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 17,21 --python 3.12
+      --kernel lt --kernels 3 --packages nginx,git --versionlock nginx --firmware check
+      --extra-repos --auto-security --flatpaks com.slack.Slack --profile desktop --no-reboot)
+
+PASS=0; FAIL=0
+
+# check NOM RC_ATTENDU RC_OBTENU JOURNAL : compare et affiche une ligne de résultat
+check() {
+  local name=$1 want=$2 got=$3 log=$4 errs
+  errs=$(grep -c -E 'command not found|commande introuvable|syntax error|erreur de syntaxe|unbound variable|: ligne [0-9]+ ?:|: line [0-9]+:' "$log")
+  if [[ $got == "$want" && $errs == 0 ]]; then
+    PASS=$((PASS + 1)); printf '  OK     %-14s code %s\n' "$name" "$got"
+  else
+    FAIL=$((FAIL + 1)); printf '  ÉCHEC  %-14s code %s (attendu %s), erreurs bash : %s\n' "$name" "$got" "$want" "$errs"
+  fi
+  (( VERBOSE )) && printf '         %s\n' "$log"
+}
+
+# run NOM RC_ATTENDU FICHIER_OS_RELEASE [VAR=valeur...] -- options du script
+run() {
+  local name=$1 want=$2 osr=$3; shift 3
+  local envs=(); while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
+  local log="$WORK/$name.log"
+  env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
+      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" OSTREE_FLAG="$WORK/absent" \
+      CURL_DIRECT=ok "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$log" 2>&1 </dev/null
+  check "$name" "$want" $? "$log"
+}
+
+echo "== Analyse statique"
+if bash -n "$SCRIPT"; then echo "  OK     bash -n"; else echo "  ÉCHEC  bash -n"; FAIL=$((FAIL + 1)); fi
+if command -v shellcheck >/dev/null; then
+  if shellcheck "$SCRIPT"; then echo "  OK     shellcheck"; else echo "  ÉCHEC  shellcheck"; FAIL=$((FAIL + 1)); fi
+else
+  echo "  (shellcheck absent : analyse sautée)"
+fi
+
+echo "== Fedora"
+run fedora44  0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 FEDORA_RELEASED=45 -- "${FULL[@]}" --fedora-upgrade next
+run fedora43  0 fedora   PATH="$DNF5_PATH" RPM_FEDORA=43 -- "${FULL[@]}"
+run fedora40  0 fedora40 RPM_FEDORA=40 FEDORA_RELEASED="41 42" -- "${FULL[@]}" --fedora-upgrade 42
+run nobara    0 nobara   PATH="$DNF5_PATH" RPM_FEDORA=43 -- "${FULL[@]}"
+
+echo "== Enterprise Linux"
+run rhel7     0 rhel7    RPM_RHEL=7  -- "${FULL[@]}"
+run rhel9     0 rhel9    RPM_RHEL=9  -- "${FULL[@]}" -p proxy.exemple.local:3128 --persist-proxy
+run rhel10    0 rhel10   RPM_RHEL=10 -- "${FULL[@]}"
+run alma9     0 alma9    RPM_RHEL=9  -- "${FULL[@]}"
+run rocky8    0 rocky8   RPM_RHEL=8  -- "${FULL[@]}"
+run ol7       0 ol7      RPM_RHEL=7  -- "${FULL[@]}"
+run ol9       0 ol9      RPM_RHEL=9  -- "${FULL[@]}"
+run centos7   0 centos7  RPM_RHEL=7  -- "${FULL[@]}"
+run centos8   0 centos8  RPM_RHEL=8  -- "${FULL[@]}"
+run stream8   0 stream8  RPM_RHEL=8  -- "${FULL[@]}"
+run stream9   0 stream9  RPM_RHEL=9  -- "${FULL[@]}"
+run sl7       0 sl7      RPM_RHEL=7  -- "${FULL[@]}"
+run navy9     0 navy9    RPM_RHEL=9  -- "${FULL[@]}"
+run amzn2     0 amzn2    RPM_RHEL=7  -- "${FULL[@]}"
+
+echo "== Cas particuliers"
+run serveur   0 alma9    RPM_RHEL=9 TARGET=multi-user.target -- --profile server --no-apps
+run sans-net  0 alma9    RPM_RHEL=9 CURL_DIRECT=fail -- --no-apps
+run php-switch 0 alma9   RPM_RHEL=9 INSTALLED="php-common nodejs" -- --no-apps --php 8.4 --nodejs 22
+# Proxy avec identifiant + correctifs automatiques : 1 avertissement attendu (code 2)
+run proxy-id  2 rhel9    RPM_RHEL=9 PROXY_PASS='Exemple-2026' -- -p proxy.exemple.local:3128 --proxy-user jdoe --auto-security --no-apps
+if grep -q 'Exemple-2026' "$WORK/proxy-id.log"; then
+  FAIL=$((FAIL + 1)); echo "  ÉCHEC  proxy-id     le mot de passe apparaît dans la sortie"
+else
+  PASS=$((PASS + 1)); echo "  OK     masquage     mot de passe absent de la sortie"
+fi
+
+echo "== Refus attendus (code 1)"
+run liste-invalide 1 alma9 RPM_RHEL=9 -- --packages 'nginx;id'
+run fedora21  1 fedora21 RPM_FEDORA=21 -- --no-apps
+run amzn2023  1 amzn2023 -- --no-apps
+run debian    1 debian   -- --no-apps
+run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -- --no-apps
+
+echo "== Assistant interactif"
+log="$WORK/assistant.log"
+printf '\n%.0s' {1..80} | env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
+  OS_RELEASE="$HERE/os-release/rocky8" RPM_RHEL=8 SYSFS_PCI="$HERE/pci" OSTREE_FLAG="$WORK/absent" \
+  CURL_DIRECT=ok bash "$SCRIPT" -n -i >"$log" 2>&1
+check assistant 0 $? "$log"
+
+echo
+echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
+(( FAIL == 0 ))

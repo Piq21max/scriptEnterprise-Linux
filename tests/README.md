@@ -1,0 +1,50 @@
+# Banc de test de ConfigEL.sh
+
+`run-tests.sh` lance `ConfigEL.sh` en **simulation** (`-n`) en lui faisant croire qu'il tourne sur chaque distribution prise en charge. Aucune commande réelle de gestion de paquets n'est exécutée et aucun fichier système n'est modifié.
+
+```bash
+tests/run-tests.sh        # de préférence sans root : le journal va alors dans un dossier temporaire
+tests/run-tests.sh -v     # affiche aussi le chemin du journal de chaque cas
+```
+
+Code retour : `0` si tous les cas donnent le résultat attendu, `1` sinon. `shellcheck` est utilisé s'il est installé.
+
+## Comment ça marche
+
+Le script lit trois chemins qui peuvent être remplacés par l'environnement :
+
+| Variable | Valeur réelle | Rôle dans les tests |
+|---|---|---|
+| `OS_RELEASE` | `/etc/os-release` | fichier de `os-release/` décrivant le système simulé |
+| `SYSFS_PCI` | `/sys/bus/pci/devices` | `pci/` : une carte Intel et une carte NVIDIA factices |
+| `OSTREE_FLAG` | `/run/ostree-booted` | présent = système immuable (refusé) |
+
+Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `curl`, `systemctl`, `subscription-manager`, `firewall-cmd`, `flatpak`, `fwupdmgr`…) affichent l'appel reçu et renvoient une réponse plausible. Pour Fedora 41 et suivantes, `stubs-dnf5/dnf5` est placé devant, avec un lien `dnf -> dnf5` recréé à chaque lancement (c'est ainsi que le script reconnaît dnf5).
+
+## Réglages des fausses commandes
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `RPM_RHEL`, `RPM_FEDORA` | valeurs renvoyées par `rpm -E %{?rhel}` / `%{?fedora}` | vide |
+| `INSTALLED` | paquets considérés comme installés (séparés par des espaces) | aucun |
+| `AVAIL` | `1` = tout paquet est disponible dans les dépôts, `0` = aucun | `1` |
+| `CURL_DIRECT` | accès Internet direct : `ok` ou `fail` | `fail` (`ok` dans `run-tests.sh`) |
+| `CURL_PROXY` | accès par le proxy : `ok` ou `fail` | `ok` |
+| `FEDORA_RELEASED` | versions de Fedora publiées (ex. `"41 42"`) | aucune |
+| `FEDORA_NET` | `fail` = site Fedora injoignable | `ok` |
+| `DL_FAIL` | `1` = `system-upgrade download` échoue sans `--allowerasing` | `0` |
+| `TARGET` | cible systemd (`graphical.target` = poste de travail) | `graphical.target` |
+| `ZONE` | zone par défaut du pare-feu | `public` |
+| `SB` | état de Secure Boot renvoyé par `mokutil` | `disabled` |
+| `VM` | `1` = machine virtuelle | `0` |
+| `RH_REG` | `0` = RHEL non enregistrée | `1` |
+
+## Ajouter un cas
+
+Dans `run-tests.sh` :
+
+```bash
+run NOM CODE_ATTENDU FICHIER_OS_RELEASE [VARIABLE=valeur...] -- options du script
+```
+
+Exemple : `run rocky8-docker 0 rocky8 RPM_RHEL=8 -- --apps docker --no-reboot`.

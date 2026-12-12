@@ -1,0 +1,4 @@
+#!/bin/bash
+# Faux « systemd-detect-virt » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+[[ ${VM:-0} == 1 ]]

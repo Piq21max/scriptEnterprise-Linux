@@ -1,0 +1,5 @@
+NAME="Amazon Linux"
+ID="amzn"
+ID_LIKE="centos rhel fedora"
+VERSION_ID="2"
+PRETTY_NAME="Amazon Linux 2"

@@ -1,0 +1,13 @@
+#!/bin/bash
+# Faux « fwupdmgr » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+echo "    STUB> $(basename "$0") $*" >&2
+case "$(basename "$0") $*" in
+  *"firewall-cmd --get-default-zone"*) echo public ;;
+  *"subscription-manager identity"*) [[ ${RH_REG:-1} == 1 ]] || exit 1 ;;
+  *"list"*"available"*) [[ ${AVAIL:-1} == 1 ]] || exit 1 ;;
+  *"fwupdmgr --help"*) echo "--assume-yes --force --no-reboot-check" ;;
+  *"fwupdmgr get-updates"*) exit 0 ;;
+  *"needs-restarting"*) exit 1 ;;
+esac
+exit 0

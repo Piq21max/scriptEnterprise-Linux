@@ -1,0 +1,10 @@
+#!/bin/bash
+# Faux « dnf5 » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+echo "    STUB> $(basename "$0") $*" >&2
+case " $* " in
+  *" system-upgrade download "*) [[ ${DL_FAIL:-0} == 1 && " $* " != *" --allowerasing "* ]] && exit 1 ;;
+  *" list "*"available"*) [[ ${AVAIL:-1} == 1 ]] || exit 1 ;;
+  *" needs-restarting "*) exit 0 ;;
+esac
+exit 0
