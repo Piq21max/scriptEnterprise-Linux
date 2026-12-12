@@ -105,6 +105,13 @@ done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
   lines "Paquets introuvables dans les dépôts" 'Indisponibles pour' 'Indisponibles pour [^:]* : '
   lines "Dépôts demandés mais absents de ce système" 'Dépôts inexistants ici' 'Dépôts inexistants ici (ignorés) : '
   lines "Remarques" 'Remarque :' 'Remarque : '
+  # Messages d'erreur de yum / dnf (début seulement) : la cause d'un échec sans
+  # avoir à télécharger le journal complet
+  pmerr=$(grep -E '^(Error|Erreur|Errors during|Failed to download|Cannot download|Curl error|Problem [0-9]*:|Ignoring repositories)|GPG check FAILED|Public key for .* is not installed|\[Errno [0-9]+\]|Status code: [45][0-9][0-9]' "$LOG" | awk '!seen[$0]++' | head -n 25)
+  if [[ -n $pmerr ]]; then
+    echo; echo "**Erreurs signalées par yum / dnf (extrait)**"; echo
+    echo '```'; echo "$pmerr"; echo '```'
+  fi
   # Dépôts définis dans l'image : utile pour corriger les identifiants demandés
   echo; echo "<details><summary>Dépôts définis sur ce système</summary>"; echo
   echo '```'

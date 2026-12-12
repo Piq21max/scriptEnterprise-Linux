@@ -212,6 +212,8 @@ dnf_is_5() {
 # pm_init : choisit l'outil (PM = yum | dnf | dnf5), sa commande de base (PMC), son
 # fichier de configuration (PM_CONF), ses options de tolérance (SKIP) et les
 # paquets associés (outils, correctifs automatiques).
+# skip_if_unavailable (pour les commandes du script seulement) : un dépôt tiers
+# injoignable est ignoré au lieu de faire échouer toutes les installations suivantes.
 pm_init() {
   if [[ $FAMILY == fedora ]] || (( EL >= 8 )); then
     if dnf_is_5; then
@@ -221,10 +223,10 @@ pm_init() {
       PM=dnf; PM_TOOLS=dnf-plugins-core; AUTOSEC_PKG=dnf-automatic; AUTOSEC_UNIT=dnf-automatic.timer
       SKIP=(--skip-broken)
     fi
-    PMC=(dnf -y); PM_CONF=/etc/dnf/dnf.conf
+    PMC=(dnf -y --setopt=skip_if_unavailable=True); PM_CONF=/etc/dnf/dnf.conf
   else
     PM=yum; PM_TOOLS=yum-utils; AUTOSEC_PKG=yum-cron; AUTOSEC_UNIT=yum-cron
-    SKIP=(--skip-broken); PMC=(yum -y); PM_CONF=/etc/yum.conf
+    SKIP=(--skip-broken); PMC=(yum -y --setopt=skip_if_unavailable=1); PM_CONF=/etc/yum.conf
   fi
 }
 yum_config_manager() { yum-config-manager "$@" >/dev/null; }      # yum-config-manager est très bavard
@@ -244,6 +246,37 @@ pm_enable() {    # pm_enable dépôt... : active des dépôts existants
     yum)  run yum_config_manager --enable "$@" ;;
   esac
 }
+pm_disable() {   # pm_disable dépôt... : désactive des dépôts (le fichier .repo est gardé)
+  local a=() r
+  case $PM in
+    dnf5) for r in "$@"; do a+=("$r.enabled=0"); done; run dnf config-manager setopt "${a[@]}" ;;
+    dnf)  run dnf config-manager --set-disabled "$@" ;;
+    yum)  run yum_config_manager --disable "$@" ;;
+  esac
+}
+# repo_ids_in FICHIER : identifiants des dépôts actifs déclarés dans un fichier .repo.
+repo_ids_in() {
+  [[ -r $1 ]] || return 0
+  awk '/^[[:space:]]*\[/ { if (id != "" && on) print id; id = $0; gsub(/^[[:space:]]*\[|\][[:space:]]*$/, "", id); on = 1; next }
+       /^[[:space:]]*enabled[[:space:]]*=/ { v = $0; sub(/^[^=]*=[[:space:]]*/, "", v); on = (v ~ /^(1|[Tt]rue|[Yy]es)/) }
+       END { if (id != "" && on) print id }' "$1"
+}
+# repo_check DÉPÔT... : vérifie qu'un dépôt tiers qui vient d'être ajouté répond. Un
+# dépôt injoignable (version pas encore ou plus publiée par l'éditeur) est désactivé :
+# laissé actif, il ferait échouer les prochaines commandes dnf / yum du système.
+repo_check() {
+  (( DRY_RUN )) && return 0
+  local r bad=() one
+  for r in "$@"; do
+    one=(--setopt="$r.skip_if_unavailable=False")       # prime sur l'option générale de PMC
+    if [[ $PM == dnf5 ]]; then one+=(--repo="$r"); else one+=(--disablerepo='*' --enablerepo="$r"); fi
+    "${PMC[@]}" -q "${one[@]}" makecache >/dev/null 2>&1 || bad+=("$r")
+  done
+  (( ${#bad[@]} )) || return 0
+  warn "Dépôt injoignable pour $REL, désactivé : ${bad[*]} (le réactiver quand l'éditeur publiera cette version)."
+  pm_disable "${bad[@]}"
+  return 1
+}
 # pm_available NOM : vrai si le paquet est proposé par un dépôt actif (lecture seule).
 pm_available() {
   if [[ $PM == yum ]]; then "${PMC[@]}" -q list available "$1" >/dev/null 2>&1
@@ -260,7 +293,12 @@ pm_needs_restart() {
 # dépôts sont ignorés puis listés. Renvoie 1 si quelque chose n'a pas pu être installé.
 pkg_install() {
   local p rc=0 missing=()
-  run "${PMC[@]}" install "${SKIP[@]}" "$@" || rc=1
+  # Un échec complet vient souvent d'un miroir passagèrement en défaut : un seul
+  # nouvel essai, avec des métadonnées rafraîchies.
+  if ! try "${PMC[@]}" install "${SKIP[@]}" "$@"; then
+    if [[ $PM == yum ]]; then try yum -q clean expire-cache; run "${PMC[@]}" install "${SKIP[@]}" "$@" || rc=1
+    else run "${PMC[@]}" --refresh install "${SKIP[@]}" "$@" || rc=1; fi
+  fi
   (( DRY_RUN )) && return 0
   for p in "$@"; do
     [[ $p == -* || $p == *[/*@]* ]] && continue      # options, URL, motifs et groupes : non vérifiables
@@ -304,13 +342,22 @@ has_gpu() {
   done
   return 1
 }
-# Installe un paquet de définition de dépôt seulement s'il manque.
+# Installe un paquet de définition de dépôt seulement s'il manque, puis vérifie
+# que les dépôts actifs qu'il déclare répondent (repo_check).
 # ensure_release "<paquet(s) à vérifier>" <arguments de install...>
 ensure_release() {
-  local check=$1; shift
+  local check=$1 p f ids=(); shift
   # shellcheck disable=SC2086  # découpage voulu : plusieurs noms possibles
   if installed $check; then info "Déjà présent : $check"; return 0; fi
-  run "${PMC[@]}" install "$@"
+  run "${PMC[@]}" install "$@" || return 1
+  (( DRY_RUN )) && return 0
+  for p in $check; do
+    while read -r f; do
+      [[ $f == *.repo ]] && mapfile -t -O "${#ids[@]}" ids < <(repo_ids_in "$f")
+    done < <(rpm -ql "$p" 2>/dev/null)
+  done
+  (( ${#ids[@]} == 0 )) || repo_check "${ids[@]}"
+  return 0
 }
 # known_repos : identifiants de tous les dépôts définis (actifs ou non), dans tous les
 # dossiers lus par dnf / yum. Depuis Fedora 45, les dépôts de la distribution sont
@@ -1314,7 +1361,7 @@ app_hint() {
 # cet identifiant (ex. google-chrome fourni par Fedora), l'active simplement.
 add_repo() {    # add_repo identifiant fichier contenu
   if grep -qxF -- "$1" <<<"$(known_repos)"; then pm_enable "$1"; return; fi
-  write_file "/etc/yum.repos.d/$2" "$3" 644
+  write_file "/etc/yum.repos.d/$2" "$3" 644 && repo_check "$1"
 }
 # pm_addrepo URL FICHIER : ajoute le fichier .repo publié par l'éditeur (Docker, Brave...).
 pm_addrepo() {  # pm_addrepo URL nom_du_fichier
@@ -1323,7 +1370,10 @@ pm_addrepo() {  # pm_addrepo URL nom_du_fichier
     dnf5) run dnf config-manager addrepo --from-repofile="$1" ;;
     dnf)  run dnf config-manager --add-repo "$1" ;;
     yum)  run yum_config_manager --add-repo "$1" ;;
-  esac
+  esac || return 1
+  local ids=()
+  mapfile -t ids < <(repo_ids_in "/etc/yum.repos.d/$2")
+  (( ${#ids[@]} == 0 )) || repo_check "${ids[@]}"
 }
 # ---- Installateurs : une fonction app_<clé> par entrée du catalogue ----------
 # Script relançable : un logiciel déjà présent est détecté et sauté, ou son
@@ -1849,7 +1899,10 @@ do_distro_repos() {
         ext=(ol7_software_collections ol7_kvm_utils ol7_developer)
       else
         base=("ol${EL}_baseos_latest" "ol${EL}_appstream" "ol${EL}_addons" "ol${EL}_codeready_builder")
-        ext=("ol${EL}_kvm_appstream" "ol${EL}_kvm_utils" "ol${EL}_distro_builder" "ol${EL}_MODRHCK")
+        # Virtualisation : ol8_kvm_appstream, puis ol9_kvm_utils / ol10_kvm_utils ;
+        # noyau RHCK modulaire (MODRHCK) seulement en 8 et 9
+        if (( EL == 8 )); then ext=(ol8_kvm_appstream ol8_distro_builder ol8_MODRHCK)
+        else ext=("ol${EL}_kvm_utils" "ol${EL}_distro_builder"); (( EL == 9 )) && ext+=(ol9_MODRHCK); fi
       fi
       (( EXTRA_REPOS )) && base+=("${ext[@]}")
       enable_repos "${base[@]}"; CRB_DONE=1
@@ -1869,6 +1922,9 @@ do_distro_repos() {
       ;;
     *)  # CentOS, AlmaLinux, Rocky, Scientific et autres dérivés : détection par nom de dépôt
       base=(extras)
+      if ! known_repos | grep -qx extras && known_repos | grep -qx extras-common; then
+        base=(extras-common)                  # CentOS Stream 9 et 10
+      fi
       if (( EL == 7 )); then
         base+=(sl-extras)                     # Scientific Linux 7
         ext=(centosplus)
@@ -2181,6 +2237,9 @@ do_autosec() {
   else          # dnf 4 et dnf5 lisent /etc/dnf/automatic.conf (dnf5 : surcharges seulement)
     ini_set /etc/dnf/automatic.conf commands upgrade_type security
     ini_set /etc/dnf/automatic.conf commands apply_updates yes
+  fi
+  if (( ! DRY_RUN )) && ! installed "$AUTOSEC_PKG"; then
+    warn "$AUTOSEC_PKG absent : correctifs automatiques non activés."; return 0
   fi
   svc_enable "$AUTOSEC_UNIT"
   if [[ -n $PROXY_URL && -n $PROXY_USER ]]; then

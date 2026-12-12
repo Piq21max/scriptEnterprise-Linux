@@ -61,7 +61,7 @@ L'option A est la seule qui concilie sécurité (signature vérifiée par RPM) e
 ## Conséquences
 
 - Plus simple : mettre à jour le poste ensuite ; auditer les sources (`dnf repolist`).
-- Plus difficile : suivre les changements d'URL ou de clé des éditeurs.
+- Plus difficile : suivre les changements d'URL ou de clé des éditeurs. Atténué depuis 8.5 : un dépôt d'éditeur qui ne répond pas pour la version du système (pas encore publiée, ou abandonnée comme souvent pour EL7) est désactivé automatiquement et signalé, au lieu de bloquer les mises à jour suivantes.
 - À revoir : chaque nouvelle version majeure de distribution (EL11, Fedora 46…).
 
 ## Actions

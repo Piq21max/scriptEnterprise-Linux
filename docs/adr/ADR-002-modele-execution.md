@@ -15,6 +15,7 @@ Le script enchaîne une vingtaine d'étapes sur des systèmes très différents.
 3. **Réglages à trois sources** : chaque réglage vaut `__unset__` jusqu'à ce qu'une option, une réponse ou `apply_defaults` le fixe, dans cet ordre de priorité.
 4. **Relance sans effet de bord** : chaque étape détecte l'état existant (paquet installé, dépôt présent, fichier déjà redirigé) et le saute.
 5. **Code retour unique** : 0, 1, 2 (avertissements) ou 130 (interruption), produit par le bilan.
+6. **Dépôt injoignable** (ajouté en 8.5, après les premiers essais sur Oracle Linux, CentOS Stream et CentOS 7) : pendant l'exécution, les commandes du script ignorent un dépôt qui ne répond pas (`skip_if_unavailable`) au lieu de faire échouer toutes les installations suivantes ; un dépôt tiers ajouté par le script et injoignable pour cette version est **désactivé** avec un avertissement, pour ne pas casser les prochaines mises à jour du système ; une installation qui échoue entièrement est retentée une fois, métadonnées rafraîchies.
 
 ## Options examinées
 

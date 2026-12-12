@@ -20,8 +20,15 @@ Relecture intégrale du dépôt et documentation de l'architecture.
 - Aide de `--guest-tools` : Parallels (consigne seule) et équivalence avec `--no-guest-tools`.
 - Workflows de test : une nouvelle exécution annule celle devenue inutile sur la même branche.
 
+### Corrigé (trouvé par les nouveaux essais réels)
+- Un dépôt tiers injoignable (par exemple un éditeur qui ne publie plus pour EL7, ou une panne passagère) faisait échouer **toutes** les installations suivantes (CentOS 7, Oracle Linux 9 / 10, CentOS Stream 9 / 10). Désormais : les commandes du script ignorent un dépôt qui ne répond pas (`skip_if_unavailable`), chaque dépôt ajouté par le script est vérifié et désactivé avec un avertissement s'il est injoignable (sinon il casserait les prochaines mises à jour du système), et une installation qui échoue entièrement est retentée une fois avec des métadonnées rafraîchies.
+- Correctifs automatiques : le minuteur n'est plus activé quand le paquet n'a pas pu être installé (avertissement explicite).
+- CentOS Stream 9 / 10 : dépôt `extras-common` (et non `extras`).
+- Oracle Linux : dépôts étendus selon la version (`ol8_kvm_appstream`, `ol9_kvm_utils` / `ol10_kvm_utils`, `MODRHCK` en 8 et 9 seulement).
+- Résumé des essais réels : extrait des messages d'erreur de yum / dnf pour diagnostiquer sans télécharger le journal.
+
 ### Vérifié (documentation officielle, décembre 2026)
-- dnf5 : `config-manager setopt` / `addrepo --from-repofile`, `system-upgrade download` + `offline reboot`, `versionlock add`, `needs-restarting` (option `-r` conservée sans effet), surcharges dans `/etc/dnf/automatic.conf`.
+- dnf5 : `skip_if_unavailable` (option générale ou par dépôt), `config-manager setopt` / `addrepo --from-repofile`, `system-upgrade download` + `offline reboot`, `versionlock add`, `needs-restarting` (option `-r` conservée sans effet), surcharges dans `/etc/dnf/automatic.conf`.
 - firewalld : règles riches avec `family` obligatoire dès qu'une adresse source est donnée, `firewall-offline-cmd` quand le service est arrêté.
 - Actions GitHub épinglées à jour (checkout 7.0.1, upload-artifact 7.0.2, codeql-action 4.39.6).
 

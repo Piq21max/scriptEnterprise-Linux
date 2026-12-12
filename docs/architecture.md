@@ -58,6 +58,7 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 3. Le mot de passe du proxy n'est jamais écrit sur disque ni passé à `dnf` ; il est masqué dans le journal.
 4. Une étape qui ne s'applique pas ne fait rien et le dit ; elle n'arrête jamais le script.
 5. Le code retour résume l'exécution : 0 (OK), 1 (refus ou erreur bloquante), 2 (terminé avec avertissements), 130 (interruption).
+6. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
 
 ## Évaluation (relecture de décembre 2026, version 8.5)
 
@@ -74,6 +75,6 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 | Fichier de 2 300 lignes | Relecture longue, conflits de fusion | Sections numérotées, une fonction par application, tests | Découpage seulement si le script dépasse ~3 000 lignes ([ADR-001](adr/ADR-001-script-unique.md)) |
 | Conteneurs sans systemd, pare-feu ni hyperviseur | Services, ports et outils invité vérifiés seulement par les simulateurs | Banc simulé dédié (pare-feu hors ligne, VM, conteneur) | Test en vraie VM (runner avec KVM ou Vagrant) |
 | RHEL non testable en CI | Chemins `subscription-manager` vérifiés seulement en simulation | Cas simulés RHEL 7 à 10 | Test sur une VM RHEL de développement (abonnement gratuit) |
-| Dérive des dépôts tiers (URL, clés) | Échec d'une application | Exécutions hebdomadaires sur systèmes réels | — |
+| Dérive des dépôts tiers (URL, clés) | Échec d'une application | Exécutions hebdomadaires sur systèmes réels ; dépôt injoignable désactivé automatiquement | — |
 | Mot de passe du proxy visible dans `ps` pour `subscription-manager` | Exposition locale, RHEL derrière un proxy authentifié seulement | Documenté (README, SECURITY) | Suivre l'évolution de `subscription-manager` |
 | ShellCheck 0.11 alors que la 0.12 est publiée | Nouvelles règles non appliquées | Version figée et vérifiée | Passer à 0.12 en relevant sa somme publiée ([ADR-006](adr/ADR-006-chaine-ci.md)) |

@@ -17,7 +17,7 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 
 1. Ajouter sa clé à `APP_KEYS` (section 2).
 2. Compléter `app_label`, `app_ok` (systèmes concernés) et, si utile, `app_hint` (section 12).
-3. Écrire `app_<clé>` : dépôt de l'éditeur avec `add_repo` ou `pm_addrepo`, installation avec `pkg_install`, puis `svc_enable` et `fw_open` si c'est un service réseau.
+3. Écrire `app_<clé>` : dépôt de l'éditeur avec `add_repo`, `pm_addrepo` ou `ensure_release` (le dépôt est alors vérifié, et désactivé avec un avertissement s'il ne répond pas pour cette version), installation avec `pkg_install`, puis `svc_enable` et `fw_open` si c'est un service réseau.
 4. Ajouter l'application aux listes `FULL` de `tests/run-tests.sh` et `tests/real-system.sh` (et `REAL` si elle s'installe en conteneur).
 
 ## Ajouter un système

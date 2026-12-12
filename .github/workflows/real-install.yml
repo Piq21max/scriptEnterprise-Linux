@@ -45,7 +45,7 @@ jobs:
           - { id: alma8,    name: AlmaLinux 8,    image: "almalinux:8",              expect: EL8,  pm: dnf }
           - { id: alma9,    name: AlmaLinux 9,    image: "almalinux:9",              expect: EL9,  pm: dnf }
           - { id: alma10,   name: AlmaLinux 10,   image: "almalinux:10",             expect: EL10, pm: dnf }
-          - { id: centos7,  name: CentOS 7 (EL7, yum, archives), image: "centos:7", expect: EL7, pm: yum }
+          - { id: centos7,  name: "CentOS 7 (EL7, yum, archives)", image: "centos:7", expect: EL7, pm: yum }
           - { id: ol8,      name: Oracle Linux 8, image: "oraclelinux:8",            expect: EL8,  pm: dnf }
           - { id: ol9,      name: Oracle Linux 9, image: "oraclelinux:9",            expect: EL9,  pm: dnf }
           - { id: ol10,     name: Oracle Linux 10, image: "oraclelinux:10",          expect: EL10, pm: dnf }
