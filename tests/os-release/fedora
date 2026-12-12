@@ -1,4 +1,5 @@
 NAME="Fedora Linux"
+VERSION="43 (fichier de test)"
 ID=fedora
 VERSION_ID=43
 PRETTY_NAME="Fedora 43"

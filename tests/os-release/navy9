@@ -1,4 +1,5 @@
 NAME="Navy Linux"
+VERSION="9.4 (fichier de test)"
 ID="navylinux"
 ID_LIKE="rhel centos fedora"
 VERSION_ID="9.4"

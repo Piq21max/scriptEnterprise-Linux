@@ -2,6 +2,8 @@
 
 Ce dossier conserve les versions intermédiaires du script, **pour mémoire uniquement**. La version à utiliser est toujours [`ConfigEL.sh`](../ConfigEL.sh), à la racine du dépôt : les versions ci-dessous ne reçoivent plus de corrections et ne sont pas vérifiées par les tests automatiques.
 
+Défaut connu des versions 3.0 à 8.2, corrigé en 8.3 : sur un vrai système, elles affichent au démarrage l'erreur « VERSION: readonly variable » (conflit avec une variable de `/etc/os-release`).
+
 Seule modification apportée à ces copies : l'adresse de l'ancien proxy d'entreprise et de son fichier PAC (qui n'existent plus) a été retirée des valeurs par défaut et des exemples (remplacée par une valeur vide ou par `proxy.exemple.local:8080`).
 
 | Version | Fichier | Principaux apports |
@@ -14,4 +16,5 @@ Seule modification apportée à ces copies : l'adresse de l'ancien proxy d'entre
 | 7.0 | [ConfigEL_v7.0.sh](ConfigEL_v7.0.sh) | Groupes de paquets (ex. `security-lab`) ; choix des versions (PHP, Node.js, PostgreSQL, Java, Python, noyau, flux de modules, verrouillage) ; nouvelles applications (Brave, LibreOffice, Remmina, VLC, KeePassXC, Podman, Grafana, outils réseau) et applications Flatpak. |
 | 8.0 | [ConfigEL_v8.0.sh](ConfigEL_v8.0.sh) | Relecture complète pour tous les systèmes et documentation de chaque fonction ; simulation possible sans root ; gestion de Ctrl+C ; contrôle réel des paquets installés ; nombreuses corrections. |
 | 8.1 | [ConfigEL_v8.1.sh](ConfigEL_v8.1.sh) | Suppression de l'ancien proxy et du fichier PAC proposés par défaut. |
-| 8.2 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [README principal](../README.md#historique). |
+| 8.2 | [ConfigEL_v8.2.sh](ConfigEL_v8.2.sh) | Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, fin de vie d'Amazon Linux 2, ancien proxy enregistré neutralisé, saisies contrôlées. |
+| 8.3 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [README principal](../README.md#historique). |

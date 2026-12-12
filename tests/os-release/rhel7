@@ -1,4 +1,5 @@
 NAME="Red Hat Enterprise Linux Server"
+VERSION="7.9 (fichier de test)"
 ID="rhel"
 VARIANT_ID="server"
 VERSION_ID="7.9"

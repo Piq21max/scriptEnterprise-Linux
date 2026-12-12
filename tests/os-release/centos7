@@ -1,4 +1,5 @@
 NAME="CentOS Linux"
+VERSION="7 (fichier de test)"
 ID="centos"
 ID_LIKE="rhel fedora"
 VERSION_ID="7"

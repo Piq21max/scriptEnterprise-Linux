@@ -1,4 +1,5 @@
 NAME="Amazon Linux"
+VERSION="2 (fichier de test)"
 ID="amzn"
 ID_LIKE="centos rhel fedora"
 VERSION_ID="2"

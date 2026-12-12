@@ -1,4 +1,5 @@
 NAME="Debian"
+VERSION="12 (fichier de test)"
 ID=debian
 VERSION_ID="12"
 PRETTY_NAME="Debian 12"

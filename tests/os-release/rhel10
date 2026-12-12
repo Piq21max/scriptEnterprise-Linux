@@ -1,4 +1,5 @@
 NAME="Red Hat Enterprise Linux"
+VERSION="10.1 (fichier de test)"
 ID="rhel"
 VERSION_ID="10.1"
 PRETTY_NAME="RHEL 10.1"

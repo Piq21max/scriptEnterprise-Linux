@@ -1,4 +1,5 @@
 NAME="Oracle Linux Server"
+VERSION="7.9 (fichier de test)"
 ID="ol"
 VERSION_ID="7.9"
 PRETTY_NAME="Oracle Linux Server 7.9"

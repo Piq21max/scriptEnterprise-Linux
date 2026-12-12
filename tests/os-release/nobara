@@ -1,4 +1,5 @@
 NAME="Nobara Linux"
+VERSION="43 (fichier de test)"
 ID=nobara
 ID_LIKE="fedora"
 VERSION_ID=43

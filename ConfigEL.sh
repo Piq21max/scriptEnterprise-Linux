@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.2 - 12/2026                                     A exécuter en root
+#  Version 8.3 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
@@ -49,7 +49,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly VERSION="8.2"
+readonly SCRIPT_VERSION="8.3"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -609,14 +609,30 @@ parse_args() {
 }
 
 # ========================= 10. DÉTECTION DU SYSTÈME ==========================
+# osr_get CLÉ : valeur de CLÉ dans os-release, guillemets retirés. Le fichier est lu,
+# jamais exécuté (« . /etc/os-release » écraserait des variables du script, comme
+# VERSION, et exécuterait tout ce qu'il contient).
+osr_get() {
+  local line v=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line == "$1="* ]] && v=${line#*=}
+  done < "$OS_RELEASE"
+  v=${v%$'\r'}
+  if [[ $v == \"*\" || $v == \'*\' ]]; then v=${v:1:${#v}-2}; fi
+  printf '%s' "$v"
+}
+
 # Renseigne FAMILY (rhel, ol, centos, clone, amzn, fedora), EL ou FEDORA_VER, REL,
 # ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE et IS_VM, ou arrête le script
 # sur un système non pris en charge. Les macros rpm (%rhel, %fedora) priment sur
 # os-release pour reconnaître les dérivés.
 detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
-  # shellcheck source=/dev/null
-  . "$OS_RELEASE"
+  # Clés lues une à une (le fichier n'est jamais exécuté) ; VARIANT_ID sert aussi
+  # plus loin (variante de RHEL 7).
+  ID=$(osr_get ID); ID_LIKE=$(osr_get ID_LIKE); NAME=$(osr_get NAME)
+  PRETTY_NAME=$(osr_get PRETTY_NAME); VERSION_ID=$(osr_get VERSION_ID)
+  SUPPORT_END=$(osr_get SUPPORT_END); VARIANT_ID=$(osr_get VARIANT_ID)
   OS_ID=${ID:-inconnu}; OS_NAME=${PRETTY_NAME:-${NAME:-$OS_ID}}
   ARCH=$(uname -m)
   # Systèmes immuables : les paquets s'y ajoutent par rpm-ostree / bootc, pas par dnf.
@@ -1026,7 +1042,7 @@ recap() {
 # récapitulatif et demande confirmation (sinon sortie sans rien modifier).
 wizard() {
   local go
-  printf '\n%sConfigEL %s%s : %s (%s, %s)\n' "$BOLD" "$VERSION" "$NORM" "$OS_NAME" "$REL" "$ARCH"
+  printf '\n%sConfigEL %s%s : %s (%s, %s)\n' "$BOLD" "$SCRIPT_VERSION" "$NORM" "$OS_NAME" "$REL" "$ARCH"
   echo "Entrée = valeur proposée entre crochets. Ctrl+C = abandon (rien n'est encore modifié)."
   title "1/6 Profil"
   if is_unset PROFILE; then
@@ -1053,7 +1069,7 @@ wizard() {
 start_log() {
   mkdir -p "$LOG_DIR" && chmod 700 "$LOG_DIR"
   LOG_FILE="$LOG_DIR/configel-$(printf '%(%Y%m%d-%H%M%S)T' -1).log"
-  { printf 'ConfigEL %s - %(%F %T)T\n' "$VERSION" -1; (( INTERACTIVE )) && recap; } > "$LOG_FILE"
+  { printf 'ConfigEL %s - %(%F %T)T\n' "$SCRIPT_VERSION" -1; (( INTERACTIVE )) && recap; } > "$LOG_FILE"
   chmod 600 "$LOG_FILE"
   exec > >(tee -a "$LOG_FILE") 2>&1
   info "Journal : $LOG_FILE"
@@ -1601,7 +1617,7 @@ do_pm_config() {
   elif [[ -n $PROXY_URL ]] && (( PERSIST_PROXY )); then
     local hp; hp=$(proxy_hostport)
     pm_save --setopt="proxy=$PROXY_URL"
-    write_file /etc/profile.d/configel-proxy.sh "# Généré par ConfigEL.sh $VERSION
+    write_file /etc/profile.d/configel-proxy.sh "# Généré par ConfigEL.sh $SCRIPT_VERSION
 export http_proxy=\"$PROXY_URL\" https_proxy=\"$PROXY_URL\" HTTP_PROXY=\"$PROXY_URL\" HTTPS_PROXY=\"$PROXY_URL\"
 export no_proxy=\"$NO_PROXY_LIST\" NO_PROXY=\"$NO_PROXY_LIST\"" 644
     [[ $FAMILY == rhel ]] && run subscription-manager config --server.proxy_hostname="${hp%:*}" --server.proxy_port="${hp##*:}"
@@ -2058,7 +2074,9 @@ trap on_interrupt INT TERM
 detect_system
 pm_init
 exec 9>"$LOCK_FILE"
-flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
+if command -v flock >/dev/null 2>&1; then   # util-linux : absent de certains conteneurs
+  flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
+fi
 if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
 
 if (( INTERACTIVE )); then wizard; else apply_defaults; fi
