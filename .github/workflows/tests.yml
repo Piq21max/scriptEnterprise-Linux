@@ -1,7 +1,7 @@
 # Vérification automatique de ConfigEL.sh à chaque envoi (push) et demande de fusion.
 #  - shellcheck-et-simulation : analyse ShellCheck (version figée) puis banc de test
 #    complet en simulation (tests/run-tests.sh), sans root, sur Ubuntu.
-#  - bash-4.2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
+#  - bash-4-2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
 #    script reste compatible avec le bash d'EL7 (4.2).
 # Aucun job ne modifie de système réel : le script tourne toujours en simulation (-n).
 name: Tests
@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   shellcheck-et-simulation:
+    name: ShellCheck et simulation
     runs-on: ubuntu-latest
     env:
       SHELLCHECK_VERSION: v0.11.0
@@ -34,7 +35,8 @@ jobs:
       - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
         run: tests/run-tests.sh -v
 
-  bash-4.2:
+  bash-4-2:                 # identifiant sans point (règle de GitHub Actions)
+    name: bash 4.2 (CentOS 7)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
