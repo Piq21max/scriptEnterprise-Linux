@@ -297,8 +297,17 @@ ensure_release() {
   if installed $check; then info "Déjà présent : $check"; return 0; fi
   run "${PMC[@]}" install "$@"
 }
-# known_repos : identifiants de tous les dépôts définis dans /etc/yum.repos.d (actifs ou non).
-known_repos() { sed -n 's/^[[:space:]]*\[\([^]]*\)\][[:space:]]*$/\1/p' /etc/yum.repos.d/*.repo 2>/dev/null; }
+# known_repos : identifiants de tous les dépôts définis (actifs ou non), dans tous les
+# dossiers lus par dnf / yum. Depuis Fedora 45, les dépôts de la distribution sont
+# dans /usr/share/dnf5/repos.d et /etc/yum.repos.d est vide.
+readonly REPO_DIRS=(/etc/yum.repos.d /etc/distro.repos.d /usr/share/dnf5/repos.d)
+known_repos() {
+  local d
+  for d in "${REPO_DIRS[@]}"; do
+    [[ -d $d ]] && sed -n 's/^[[:space:]]*\[\([^]]*\)\][[:space:]]*$/\1/p' "$d"/*.repo 2>/dev/null
+  done
+  return 0
+}
 # enable_repos DÉPÔT... : active en un seul appel ceux des dépôts demandés qui
 # existent sur cette machine ; les autres sont listés et ignorés.
 enable_repos() {
@@ -1682,7 +1691,8 @@ do_distro_repos() {
       else
         mapfile -t crb < <(known_repos | grep -iE "$CRB_RE")
         (( ${#crb[@]} )) && { base+=("${crb[@]}"); CRB_DONE=1; }
-        ext=(plus highavailability resilientstorage nfv rt sap saphana)
+        # Identifiants selon la distribution : ha / resilient-storage (Rocky 8), ha (Alma 8)
+        ext=(plus ha highavailability resilientstorage resilient-storage nfv rt sap saphana)
       fi
       (( EXTRA_REPOS )) && base+=("${ext[@]}")
       enable_repos "${base[@]}"

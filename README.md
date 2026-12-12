@@ -109,7 +109,7 @@ Le banc de test lance le script en simulation sur une vingtaine de systèmes (Fe
 
 Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : analyse ShellCheck, banc de test complet, et le même banc sous bash 4.2 (CentOS 7) pour garantir la compatibilité avec EL7.
 
-**Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux 8 / 9 / 10, AlmaLinux 8 / 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
+**Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux 8 / 9 / 10, AlmaLinux 8 / 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, la cohérence des dépôts (aucun dépôt déclaré absent alors que dnf le connaît), et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
 
 Tout cela reste de la simulation dans des conteneurs : un essai sur machine virtuelle reste nécessaire avant tout déploiement.
 
@@ -120,7 +120,7 @@ Tout cela reste de la simulation dans des conteneurs : un essai sur machine virt
 
 ## Historique
 
-- **8.3** – Correction trouvée par la vérification sur de vrais systèmes : `/etc/os-release` est désormais lu clé par clé au lieu d'être exécuté ; sa variable `VERSION` entrait en conflit avec celle du script et affichait une erreur à chaque lancement. Verrou `flock` facultatif (absent de certains conteneurs).
+- **8.3** – Correction trouvée par la vérification sur de vrais systèmes : `/etc/os-release` est désormais lu clé par clé au lieu d'être exécuté ; sa variable `VERSION` entrait en conflit avec celle du script et affichait une erreur à chaque lancement. Dépôts recherchés aussi dans `/usr/share/dnf5/repos.d` et `/etc/distro.repos.d` : depuis Fedora 45, les dépôts de Fedora n'y sont plus dans `/etc/yum.repos.d` (le dépôt openh264 était vu à tort comme absent). Identifiants des dépôts étendus d'EL8 (`ha`, `resilient-storage`). Verrou `flock` facultatif (absent de certains conteneurs).
 - **8.2** – Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, note de fin de vie d'Amazon Linux 2, ancien proxy enregistré dans `dnf.conf` / `yum.conf` neutralisé, saisies contrôlées (liste « sans proxy », URL PAC), corrections diverses.
 - **8.1** – Suppression de l'ancien proxy et du fichier PAC par défaut.
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.

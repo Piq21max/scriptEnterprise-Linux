@@ -13,6 +13,8 @@
 #                 « Fedora 45 ») ;
 #    GESTIONNAIRE outil attendu : dnf ou dnf5 ;
 #    DOSSIER_SORTIE reçoit le journal complet et un résumé (Markdown).
+#  Contrôles : code retour 0 ou 2, système et gestionnaire détectés conformes,
+#  aucune erreur bash, et aucun dépôt déclaré absent alors que dnf le connaît.
 #  Code retour : 0 si tout est conforme, 1 sinon.
 # =============================================================================
 set -o pipefail
@@ -48,6 +50,13 @@ sys=$(grep -m1 '^  Système ' "$LOG" | sed 's/^  Système *//')
 [[ $sys == *", $PM)"* ]]    || fail+=("gestionnaire détecté « $sys », attendu « $PM »")
 errs=$(grep -E 'command not found|commande introuvable|syntax error|erreur de syntaxe|unbound variable|: ligne [0-9]+ ?:|: line [0-9]+:' "$LOG")
 [[ -z $errs ]] || fail+=("erreurs bash dans la sortie")
+# Cohérence : un dépôt que le script déclare absent ne doit pas être connu de dnf
+known=$(dnf -q repolist --all 2>/dev/null | awk '$1 != "repo" { print $1 }')
+while read -r -a absent; do
+  for r in "${absent[@]}"; do
+    grep -qxF -- "$r" <<<"$known" && fail+=("dépôt « $r » déclaré absent alors que dnf le connaît")
+  done
+done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
 
 # ---- Résumé pour la page du workflow -----------------------------------------
 {

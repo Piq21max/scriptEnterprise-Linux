@@ -58,7 +58,7 @@ real-system.sh ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
 # ex. dans un conteneur : bash /src/tests/real-system.sh EL9 dnf /out
 ```
 
-Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, ou si la sortie contient une erreur bash. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
+Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, si la sortie contient une erreur bash, ou si le script déclare absent un dépôt que dnf connaît. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
 
 Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
 
