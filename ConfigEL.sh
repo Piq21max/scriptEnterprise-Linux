@@ -270,14 +270,21 @@ repo_check() {
   for r in "$@"; do
     one=(--setopt="$r.skip_if_unavailable=False")       # prime sur l'option générale de PMC
     if [[ $PM == dnf5 ]]; then one+=(--repo="$r"); else one+=(--disablerepo='*' --enablerepo="$r"); fi
-    if ! out=$("${PMC[@]}" -q "${one[@]}" makecache 2>&1); then
+    if ! out=$("${PMC[@]}" -q "${one[@]}" makecache 2>&1) &&
+       ! { sleep 5; out=$("${PMC[@]}" -q "${one[@]}" makecache 2>&1); }; then   # 2e essai : panne passagère
       bad+=("$r")
       # Première ligne explicite du message d'erreur (404, certificat, signature...)
       [[ -n $cause ]] || cause=$(grep -m1 -iE 'curl|status code|[0-9]{3}|gpg|signature|key|certificate|error' <<<"$out" | cut -c1-200)
     fi
   done
   (( ${#bad[@]} )) || return 0
-  warn "Dépôt injoignable pour $REL, désactivé : ${bad[*]} (le réactiver quand l'éditeur publiera cette version)${cause:+. Cause : $cause}"
+  local again
+  case $PM in
+    dnf5) again="dnf config-manager setopt ${bad[*]/%/.enabled=1}" ;;
+    dnf)  again="dnf config-manager --set-enabled ${bad[*]}" ;;
+    yum)  again="yum-config-manager --enable ${bad[*]}" ;;
+  esac
+  warn "Dépôt injoignable pour $REL, désactivé : ${bad[*]} (panne ou version pas publiée par l'éditeur ; le réactiver ensuite : $again)${cause:+. Cause : $cause}"
   pm_disable "${bad[@]}"
   return 1
 }

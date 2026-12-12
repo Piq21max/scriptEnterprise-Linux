@@ -28,7 +28,7 @@ Relecture intégrale du dépôt et documentation de l'architecture.
 - Oracle Linux : dépôts étendus selon la version (`ol8_kvm_appstream`, `ol9_kvm_utils` / `ol10_kvm_utils`, `MODRHCK` en 8 et 9 seulement).
 - Résumé des essais réels : extrait des messages d'erreur de yum / dnf pour diagnostiquer sans télécharger le journal.
 - EL7 : KeePassXC (retiré de l'archive EPEL 7) et le dépôt HashiCorp (plus publié pour EL7) ne sont plus proposés ; `sl-extras` demandé seulement sur Scientific Linux.
-- L'avertissement « dépôt injoignable » indique la cause (erreur HTTP, certificat, signature…).
+- Dépôt injoignable : un second essai après 5 s (panne passagère) avant de le désactiver ; l'avertissement indique la cause (erreur HTTP, certificat, signature…) et la commande pour le réactiver.
 
 ### Vérifié (documentation officielle, décembre 2026)
 - dnf5 : `skip_if_unavailable` (option générale ou par dépôt), `config-manager setopt` / `addrepo --from-repofile`, `system-upgrade download` + `offline reboot`, `versionlock add`, `needs-restarting` (option `-r` conservée sans effet), surcharges dans `/etc/dnf/automatic.conf`.
