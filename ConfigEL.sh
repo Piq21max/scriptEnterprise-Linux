@@ -1522,7 +1522,15 @@ app_podman() {
   [[ $FAMILY == fedora ]] && p+=(toolbox)
   pkg_install "${p[@]}"
 }
+# Grafana : dépôt officiel. Pas de « sslcacert » : le fichier ca-bundle.crt cité par
+# l'exemple de Grafana n'existe plus depuis Fedora 44 ; les certificats du système
+# sont utilisés par défaut (sslverify reste actif). Un fichier écrit par une version
+# précédente du script est corrigé.
 app_grafana() {
+  local f=/etc/yum.repos.d/grafana.repo old=/etc/pki/tls/certs/ca-bundle.crt
+  if [[ -f $f && ! -e $old ]] && grep -qxF "sslcacert=$old" "$f"; then
+    run sed -i "\\|^sslcacert=$old\$|d" "$f"
+  fi
   add_repo grafana grafana.repo "[grafana]
 name=grafana
 baseurl=https://rpm.grafana.com
@@ -1530,8 +1538,7 @@ repo_gpgcheck=1
 enabled=1
 gpgcheck=1
 gpgkey=https://rpm.grafana.com/gpg.key
-sslverify=1
-sslcacert=/etc/pki/tls/certs/ca-bundle.crt"
+sslverify=1"
   if pkg_install grafana; then
     svc_enable grafana-server
     fw_open "Grafana (port 3000)" 3000/tcp
