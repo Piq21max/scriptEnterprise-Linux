@@ -37,6 +37,6 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
 ## Contrôles automatiques du dépôt
 
 - **ShellCheck** à chaque envoi, résultats suivis dans Code scanning ;
-- **CodeQL** sur les workflows GitHub Actions ;
+- **CodeQL** (sécurité et qualité) sur les workflows GitHub Actions ;
 - **Dependabot** : alertes et mises à jour des actions GitHub utilisées ;
 - **Secret scanning** avec protection à l'envoi (push protection).

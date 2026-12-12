@@ -1,9 +1,11 @@
-# Analyse ShellCheck envoyée à « Code scanning » (onglet Security and quality).
-# Chaque remarque de ShellCheck devient une alerte, suivie dans le temps (ouverte,
-# corrigée, ignorée). CodeQL, qui analyse les workflows GitHub Actions eux-mêmes,
-# est activé séparément en « configuration par défaut » dans les réglages du dépôt.
+# Code scanning (onglet Security and quality du dépôt) : deux analyses dont les
+# résultats deviennent des alertes suivies dans le temps (ouvertes, corrigées,
+# ignorées).
+#  - ShellCheck : qualité et erreurs du script bash et des scripts de test ;
+#  - CodeQL : sécurité et qualité des workflows GitHub Actions eux-mêmes
+#    (CodeQL ne sait pas analyser le bash, d'où ShellCheck).
 # Les versions archivées (historique/) ne sont pas analysées.
-name: Code scanning (ShellCheck)
+name: Code scanning
 
 on:
   push:
@@ -59,3 +61,27 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/shellcheck.sarif
           category: shellcheck
+
+  codeql:
+    name: CodeQL (workflows GitHub Actions)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Préparer CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: actions
+          queries: security-and-quality
+
+      - name: Analyser et envoyer les résultats
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:actions"
