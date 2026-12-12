@@ -107,7 +107,7 @@ done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
   lines "Remarques" 'Remarque :' 'Remarque : '
   # Messages d'erreur de yum / dnf (début seulement) : la cause d'un échec sans
   # avoir à télécharger le journal complet
-  pmerr=$(grep -E '^(Error|Erreur|Errors during|Failed to download|Cannot download|Curl error|Problem [0-9]*:|Ignoring repositories)|GPG check FAILED|Public key for .* is not installed|\[Errno [0-9]+\]|Status code: [45][0-9][0-9]' "$LOG" | awk '!seen[$0]++' | head -n 25)
+  pmerr=$(grep -E '^(Error|Erreur|Errors during|Failed to download|Cannot download|Curl error|Problem [0-9]*:|Ignoring repositories)|GPG check FAILED|\[Errno [0-9]+\]|Status code: [45][0-9][0-9]' "$LOG" | awk '!seen[$0]++' | head -n 25)
   if [[ -n $pmerr ]]; then
     echo; echo "**Erreurs signalées par yum / dnf (extrait)**"; echo
     echo '```'; echo "$pmerr"; echo '```'

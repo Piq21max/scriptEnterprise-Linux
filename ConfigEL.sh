@@ -266,14 +266,18 @@ repo_ids_in() {
 # laissé actif, il ferait échouer les prochaines commandes dnf / yum du système.
 repo_check() {
   (( DRY_RUN )) && return 0
-  local r bad=() one
+  local r bad=() one out cause=""
   for r in "$@"; do
     one=(--setopt="$r.skip_if_unavailable=False")       # prime sur l'option générale de PMC
     if [[ $PM == dnf5 ]]; then one+=(--repo="$r"); else one+=(--disablerepo='*' --enablerepo="$r"); fi
-    "${PMC[@]}" -q "${one[@]}" makecache >/dev/null 2>&1 || bad+=("$r")
+    if ! out=$("${PMC[@]}" -q "${one[@]}" makecache 2>&1); then
+      bad+=("$r")
+      # Première ligne explicite du message d'erreur (404, certificat, signature...)
+      [[ -n $cause ]] || cause=$(grep -m1 -iE 'curl|status code|[0-9]{3}|gpg|signature|key|certificate|error' <<<"$out" | cut -c1-200)
+    fi
   done
   (( ${#bad[@]} )) || return 0
-  warn "Dépôt injoignable pour $REL, désactivé : ${bad[*]} (le réactiver quand l'éditeur publiera cette version)."
+  warn "Dépôt injoignable pour $REL, désactivé : ${bad[*]} (le réactiver quand l'éditeur publiera cette version)${cause:+. Cause : $cause}"
   pm_disable "${bad[@]}"
   return 1
 }
@@ -1333,7 +1337,8 @@ app_ok() {
   case $1 in
     chrome|edge) (( recent && x64 && desk )) ;;
     brave)       (( recent && x64arm && desk )) ;;
-    office|remmina|vlc|keepassxc) (( desk )) ;;
+    office|remmina|vlc) (( desk )) ;;
+    keepassxc)   (( recent && desk )) ;;               # retiré de l'archive EPEL 7
     podman)      [[ $FAMILY != amzn ]] && (( recent )) ;;
     grafana)     (( recent && x64arm )) ;;
     netdata)     [[ $FAMILY != amzn ]] && (( recent && x64arm )) ;;
@@ -1342,7 +1347,7 @@ app_ok() {
     intune)      [[ $FAMILY == rhel ]] && (( (EL == 9 || EL == 10) && x64 && desk )) ;;
     nvidia)      (( recent && desk )) && has_gpu 0x10de ;;
     docker)      [[ $FAMILY != amzn ]] && (( recent && x64arm )) ;;
-    hashicorp)   (( x64arm )) ;;
+    hashicorp)   (( x64arm )) && { (( recent )) || [[ $FAMILY == amzn ]]; } ;;   # plus publié pour EL7
     elrepo)      [[ $FAMILY == rhel || $FAMILY == centos || $FAMILY == clone || $FAMILY == ol ]] && (( EL >= 8 )) ;;
     gh|admin|fail2ban) return 0 ;;
     *) return 1 ;;
@@ -1926,7 +1931,7 @@ do_distro_repos() {
         base=(extras-common)                  # CentOS Stream 9 et 10
       fi
       if (( EL == 7 )); then
-        base+=(sl-extras)                     # Scientific Linux 7
+        (( SL_OBSOLETE )) && base+=(sl-extras)   # Scientific Linux 7
         ext=(centosplus)
       else
         mapfile -t crb < <(known_repos | grep -iE "$CRB_RE")
