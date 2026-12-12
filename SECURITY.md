@@ -4,8 +4,8 @@
 
 | Version | Maintenue |
 |---|---|
-| 8.5 (`ConfigEL.sh` à la racine) | oui |
-| 8.4 et antérieures (`historique/`) | non – conservées pour mémoire |
+| 8.6 (`ConfigEL.sh` à la racine) | oui |
+| 8.5 et antérieures (`historique/`) | non – conservées pour mémoire |
 
 ## Signaler une vulnérabilité
 

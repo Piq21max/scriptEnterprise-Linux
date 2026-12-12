@@ -37,14 +37,15 @@ mkdir -p "$OUT"
 FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban
       --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 17,21 --python 3.12
       --kernel lt --kernels 3 --packages nginx,git --versionlock nginx --firmware no
-      --extra-repos --auto-security --flatpaks com.slack.Slack --profile desktop --no-reboot)
+      --extra-repos --upgrade security --auto-updates all --flatpaks com.slack.Slack --profile desktop --no-reboot)
 # Installation réelle : mêmes choix, sauf ce qui n'a pas de sens dans un conteneur
 # (noyau ELRepo, Flatpak, pilote NVIDIA, Intune réservé à RHEL inscrite).
 # shellcheck disable=SC2054
 REAL=(--apps chrome,edge,brave,vscode,office,remmina,vlc,keepassxc,podman,docker,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban
       --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 21 --python 3.12
       --kernels 3 --packages nginx,git --versionlock nginx --firmware no
-      --auto-security --no-flatpak --profile desktop --no-reboot)
+      --upgrade-exclude 'kernel*' --auto-updates security --auto-time 04:15
+      --no-flatpak --profile desktop --no-reboot)
 
 # repo_ids : identifiants des dépôts définis (actifs ou non). yum (EL7) affiche
 # « base/7/x86_64 », précédé de ! ou * selon l'état des métadonnées.

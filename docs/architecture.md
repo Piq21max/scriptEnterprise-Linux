@@ -26,7 +26,7 @@ flowchart TD
     C --> D[pm_init : yum, dnf 4 ou dnf5]
     D --> E[verrou flock]
     E --> F{terminal ?}
-    F -- oui --> G[assistant : 6 étapes de questions]
+    F -- oui --> G[assistant : 7 étapes de questions]
     F -- non / --yes --> H[apply_defaults]
     G --> H
     H --> I[journal 600 + récapitulatif]
@@ -35,7 +35,7 @@ flowchart TD
     K --> L[code 0, 2 ou 130]
 ```
 
-Ordre des étapes : proxy → dépôts archivés → configuration du gestionnaire → dépôts de la distribution → EPEL → dépôts tiers → mise à jour → paquets de base → outils invité → groupes → multimédia (Fedora) → applications → versions → Flatpak → firmware → Cockpit → correctifs automatiques → PAC → mise à niveau Fedora → bilan.
+Ordre des étapes : proxy → dépôts archivés → configuration du gestionnaire → dépôts de la distribution → EPEL → dépôts tiers → mise à jour (selon `--upgrade`) → paquets de base → outils invité → groupes → multimédia (Fedora) → applications → versions → Flatpak → firmware → Cockpit → mises à jour automatiques (selon `--auto-updates`) → PAC → mise à niveau Fedora → bilan.
 
 L'ordre compte : les dépôts sont prêts avant toute installation, la mise à jour précède les installations (une seule base cohérente), le verrouillage des versions vient après leur installation, et le redémarrage éventuel est la toute dernière action.
 
@@ -60,11 +60,11 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 5. Le code retour résume l'exécution : 0 (OK), 1 (refus ou erreur bloquante), 2 (terminé avec avertissements), 130 (interruption).
 6. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
 
-## Évaluation (relecture de décembre 2026, version 8.5)
+## Évaluation (relecture de décembre 2026, versions 8.5 et 8.6)
 
 **Points forts**
 
-- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 64 contrôles simulés (dont l'absence de toute modification en mode `-n`).
+- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 98 contrôles simulés (dont l'absence de toute modification en mode `-n`).
 - Comportement prévisible : simulation sans root, relance sans effet de bord, code retour exploitable par Ansible ou un ordonnanceur.
 - Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés, consoles web restreintes par `--admin-source`, journal en `600`.
 

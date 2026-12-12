@@ -10,6 +10,7 @@ Chaque fichier consigne une décision structurante : son contexte, les options e
 | [004](ADR-004-services-pare-feu-selinux.md) | Services, pare-feu et SELinux | Accepté |
 | [005](ADR-005-strategie-de-test.md) | Stratégie de test à trois niveaux | Accepté |
 | [006](ADR-006-chaine-ci.md) | Chaîne d'intégration continue digne de confiance | Accepté |
+| [007](ADR-007-pilotage-mises-a-jour.md) | Pilotage des mises à jour | Accepté |
 
 Vue d'ensemble et évaluation : [architecture.md](../architecture.md).
 

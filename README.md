@@ -4,11 +4,11 @@
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 [![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
 
-`ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
+`ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, mises à jour pilotées (maintenant et automatiques ensuite) et, sur Fedora, passage à la version suivante.
 
 Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
 
-> Version actuelle : **8.5** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
+> Version actuelle : **8.6** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
 
 ## Systèmes pris en charge
 
@@ -41,7 +41,8 @@ Sans question, par exemple pour un serveur derrière un proxy :
 
 ```bash
 sudo ./ConfigEL.sh --yes --profile server -p proxy.exemple.local:8080 \
-     --apps admin,fail2ban --auto-security --no-reboot
+     --apps admin,fail2ban --upgrade security --auto-updates security \
+     --auto-reboot when-needed --auto-time 03:30 --no-reboot
 ```
 
 Toujours essayer d'abord en simulation (`-n`), puis sur une machine virtuelle.
@@ -54,7 +55,7 @@ Dans l'ordre :
 2. **Dépôts de la distribution** : CRB / PowerTools / optional, extras, dépôts étendus (HA, temps réel, SAP, SCL…) sur demande ; redirection des dépôts en fin de vie.
 3. **EPEL** (EL) – sur Oracle Linux, EPEL de Fedora en plus de celui d'Oracle ; EPEL Next sur CentOS Stream 9.
 4. **Dépôts tiers** : Remi, Microsoft, RPM Fusion.
-5. **Mise à jour complète**, puis paquets de base (Cockpit, fwupd, Flatpak, codecs…).
+5. **Mise à jour du système** selon `--upgrade` (complète par défaut), puis paquets de base (Cockpit, fwupd, Flatpak, codecs…).
 6. **Outils d'intégration de l'hyperviseur** (machine virtuelle détectée) : `qemu-guest-agent` (KVM, Proxmox, oVirt, OpenStack, Nutanix), `open-vm-tools` (VMware), `hyperv-daemons` (Hyper-V, Azure), `xe-guest-utilities-latest` (Xen, XCP-ng), additions VirtualBox (paquet sur Fedora, prérequis + CD sur EL) ; consigne pour Parallels.
 7. **Groupes de paquets** (ex. `security-lab` sur Fedora, `development` sur EL).
 8. **Multimédia Fedora** selon la procédure RPM Fusion (ffmpeg complet, accélération vidéo).
@@ -63,13 +64,25 @@ Dans l'ordre :
 11. **Flatpak / Flathub** et applications Flatpak.
 12. **Firmware** (fwupd) : lister ou appliquer.
 13. **Cockpit** (port 9090), comme **Netdata** (19999) et **Grafana** (3000) : services activés et ouverts au pare-feu, à toute la zone ou au seul réseau d'administration (`--admin-source`).
-14. **Correctifs de sécurité automatiques** (dnf-automatic, dnf5 ou yum-cron).
+14. **Mises à jour automatiques** selon `--auto-updates` (dnf-automatic, dnf5-automatic ou yum-cron) : signaler, télécharger, ou installer la sécurité ou tout, avec redémarrage et heure au choix.
 15. **Fedora : passage à N+1 ou N+2** (`dnf system-upgrade`), installé au redémarrage.
 16. **Bilan** : avertissements, contrôles (SELinux, pare-feu, heure), refus SELinux survenus pendant l'exécution, redémarrage si nécessaire.
 
-**Services, pare-feu et SELinux** : chaque service installé (Cockpit, Netdata, Grafana, Docker, Fail2ban, chrony, outils invité, correctifs automatiques) est activé au démarrage. Sans systemd actif (chroot, `%post` de kickstart, conteneur), il est seulement activé et démarrera au prochain démarrage ; le pare-feu est alors réglé hors ligne (`firewall-offline-cmd`). SELinux reste en mode Enforcing : avec les ports standard, ces services n'ont besoin d'aucune règle supplémentaire, et le bilan signale tout refus (AVC) apparu pendant l'exécution, avec la commande de diagnostic.
+**Services, pare-feu et SELinux** : chaque service installé (Cockpit, Netdata, Grafana, Docker, Fail2ban, chrony, outils invité, mises à jour automatiques) est activé au démarrage. Sans systemd actif (chroot, `%post` de kickstart, conteneur), il est seulement activé et démarrera au prochain démarrage ; le pare-feu est alors réglé hors ligne (`firewall-offline-cmd`). SELinux reste en mode Enforcing : avec les ports standard, ces services n'ont besoin d'aucune règle supplémentaire, et le bilan signale tout refus (AVC) apparu pendant l'exécution, avec la commande de diagnostic.
 
 Le script est **relançable** : ce qui est déjà en place est détecté et sauté.
+
+## Mises à jour
+
+| Quand | Option | Valeurs |
+|---|---|---|
+| Pendant l'exécution | `--upgrade MODE` (`--no-upgrade` = `none`) | `full` (défaut) : tous les paquets · `security` : correctifs de sécurité · `minimal` : versions les plus proches qui corrigent un avis publié · `sync` : `distro-sync` · `none` |
+| | `--upgrade-exclude LISTE` | paquets tenus à l'écart de **cette** mise à jour, ex. `kernel*,nvidia*` (blocage durable : `--versionlock`) |
+| Ensuite, chaque jour | `--auto-updates MODE` (`--auto-security` = `security`) | `no` (défaut) · `check` : signaler (`journalctl`) · `download` : télécharger · `security` · `all` |
+| | `--auto-reboot MODE` | `never` (défaut) · `when-needed` (noyau, systemd…) · `when-changed` ; dnf5 et dnf 4.16 et après (EL10, Fedora), pas EL8 / EL9 ni EL7 |
+| | `--auto-time HH:MM` | heure fixe, sans délai aléatoire (défaut : vers 6 h) ; pas avec yum-cron (EL7) |
+
+`dnf update -y && dnf upgrade -y` ne fait rien de plus que `dnf upgrade -y` : `update` est un alias d'`upgrade` (dnf 4 et dnf5), et sous yum les deux sont équivalents avec la configuration par défaut. CentOS Stream et CentOS 7 ne publient pas d'avis de sécurité : les modes `security` et `minimal` n'y installent rien (le script le signale). `--fedora-upgrade` impose une mise à jour complète préalable. Choix détaillés : [ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md).
 
 ## Options
 
@@ -87,7 +100,9 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 | `--apps LISTE`, `--flatpaks LISTE`, `--groups LISTE`, `--packages LISTE` | logiciels |
 | `--php`, `--nodejs`, `--postgresql`, `--java`, `--python`, `--kernel`, `--modules`, `--versionlock` | versions |
 | `--extra-repos`, `--no-remi`, `--no-microsoft`, `--no-multimedia`, `--no-flatpak`, `--no-cockpit` | dépôts et composants |
-| `--auto-security`, `--reboot` / `--no-reboot` | correctifs automatiques, redémarrage final |
+| `--upgrade`, `--no-upgrade`, `--upgrade-exclude` | mise à jour pendant l'exécution (voir [Mises à jour](#mises-à-jour)) |
+| `--auto-updates`, `--auto-security`, `--auto-reboot`, `--auto-time` | mises à jour automatiques ensuite |
+| `--reboot` / `--no-reboot` | redémarrage final si nécessaire |
 
 Le mot de passe du proxy ne passe jamais en option (il serait visible dans `ps`) : variable `PROXY_PASS` ou question de l'assistant. Il est masqué dans l'affichage et dans le journal.
 
@@ -135,6 +150,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 
 ## Historique
 
+- **8.6** – Pilotage complet des mises à jour : `--upgrade full|security|minimal|sync|none` (`--no-upgrade`), `--upgrade-exclude`, `--auto-updates no|check|download|security|all` (`--auto-security` conservée), `--auto-reboot`, `--auto-time` ; nouvelle étape « Mises à jour » dans l'assistant ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).
 - **8.5** – Relecture intégrale du dépôt : décisions d'architecture documentées (ADR), vérifications réelles étendues à Oracle Linux 8 / 9 / 10, CentOS Stream 9 / 10 et CentOS 7 (EL7, yum). Correction trouvée grâce à elles : un dépôt tiers injoignable ne bloque plus les installations suivantes (il est ignoré, puis désactivé s'il a été ajouté par le script) ; nouvel essai automatique d'une installation en échec. Dépôts propres à CentOS Stream et Oracle Linux corrigés ; PostgreSQL y vient du module de la distribution (PGDG ne les prend plus en charge). Détail : [CHANGELOG.md](CHANGELOG.md).
 - **8.4** – Ouvertures nécessaires aux services installés : activation systemd (y compris sans systemd actif : chroot, kickstart, conteneur), pare-feu (en ligne ou hors ligne) limitable au réseau d'administration (`--admin-source`), contrôle des refus SELinux au bilan. Nouvelle application Netdata (dépôt officiel) ; Grafana démarré et ouvert. Outils d'intégration des hyperviseurs (KVM/QEMU, VMware, Hyper-V, VirtualBox, Xen, Parallels) détectés automatiquement (`--guest-tools`). Installation réelle vérifiée dans des conteneurs.
 - **8.3** – Correction trouvée par la vérification sur de vrais systèmes : `/etc/os-release` est désormais lu clé par clé au lieu d'être exécuté ; sa variable `VERSION` entrait en conflit avec celle du script et affichait une erreur à chaque lancement. Dépôts recherchés aussi dans `/usr/share/dnf5/repos.d` et `/etc/distro.repos.d` : depuis Fedora 45, les dépôts de Fedora n'y sont plus dans `/etc/yum.repos.d` (le dépôt openh264 était vu à tort comme absent). Identifiants des dépôts étendus d'EL8 (`ha`, `resilient-storage`). Verrou `flock` facultatif (absent de certains conteneurs).
@@ -143,7 +159,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
 - **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
 
-Les versions intermédiaires (2.0 à 8.4) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
+Les versions intermédiaires (2.0 à 8.5) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Sécurité
 

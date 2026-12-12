@@ -162,6 +162,44 @@ run amzn2023  1 amzn2023 -- --no-apps
 run debian    1 debian   -- --no-apps
 run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -- --no-apps
 
+echo "== Pilotage des mises à jour"
+# Pendant l'exécution : un mode par gestionnaire de paquets, exclusions ponctuelles
+run upd-secu   0 alma9    RPM_RHEL=9 -- --no-apps --upgrade security --upgrade-exclude 'kernel*,nvidia*'
+expect upd-secu 'upgrade --security --refresh --exclude=kernel\* --exclude=nvidia\*'
+run upd-min    0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 -- --no-apps --upgrade minimal
+expect upd-min 'upgrade-minimal --refresh'
+run upd-yum    0 rhel7    RPM_RHEL=7 -- --no-apps --upgrade security
+expect upd-yum 'yum -y .* update --security'
+run upd-sync   0 rocky8   RPM_RHEL=8 -- --no-apps --upgrade sync
+expect upd-sync 'distro-sync --refresh'
+run upd-none   0 alma9    RPM_RHEL=9 -- --no-apps --no-upgrade
+expect upd-none 'non demandée'
+expect upd-none ' (upgrade|upgrade-minimal|distro-sync) --refresh' absent
+run upd-stream 0 stream9  RPM_RHEL=9 -- --no-apps --upgrade security
+expect upd-stream "ne publie pas d'avis de sécurité"
+run upd-fedup  0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 FEDORA_RELEASED=45 -- --no-apps --no-upgrade --fedora-upgrade next
+expect upd-fedup ' upgrade --refresh'
+run upd-bad    1 alma9    RPM_RHEL=9 -- --upgrade tout
+# Ensuite : dnf-automatic, dnf5-automatic, yum-cron
+run auto-check 0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 -- --no-apps --auto-updates check
+expect auto-check 'download_updates = no'
+expect auto-check 'enable --now dnf5-automatic.timer'
+run auto-all   0 rhel10   RPM_RHEL=10 -- --no-apps --auto-updates all --auto-reboot when-needed --auto-time 03:30
+expect auto-all 'upgrade_type = default'
+expect auto-all 'apply_updates = yes'
+expect auto-all 'reboot = when-needed'
+expect auto-all 'dnf-automatic.timer.d/configel.conf'
+run auto-el9   2 alma9    RPM_RHEL=9 -- --no-apps --auto-updates all --auto-reboot when-needed
+expect auto-el9 'auto-reboot non pris en charge'
+expect auto-el9 'reboot = ' absent
+run auto-secu  0 rhel7    RPM_RHEL=7 -- --no-apps --auto-security
+expect auto-secu 'yum-cron.conf : \[commands\] update_cmd = security'
+expect auto-secu 'enable --now yum-cron'
+run auto-dl    0 rocky8   RPM_RHEL=8 -- --no-apps --auto-updates download --auto-reboot when-needed
+expect auto-dl 'apply_updates = no'
+expect auto-dl '--auto-reboot ignoré'
+run auto-time  1 alma9    RPM_RHEL=9 -- --auto-updates all --auto-time 25:00
+
 echo "== Assistant interactif"
 log="$WORK/assistant.log"
 printf '\n%.0s' {1..80} | env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
@@ -174,7 +212,7 @@ check assistant 0 $? "$log"
 # modifierait un vrai système : tout doit passer par run / try / write_file.
 echo "== Aucune modification en simulation"
 MUTATING='^(dnf|dnf5|yum) .*\b(install|upgrade|update|remove|erase|reinstall|downgrade|distro-sync|swap|config-manager|versionlock (add|delete)|module (enable|disable|reset)|system-upgrade (download|reboot)|offline reboot)\b'
-MUTATING+='|^systemctl (enable|disable|start|stop|restart|reload|mask)\b|^firewall-(cmd|offline-cmd) .*--(add|remove|set|reload)'
+MUTATING+='|^systemctl (enable|disable|start|stop|restart|reload|daemon-reload|mask)\b|^firewall-(cmd|offline-cmd) .*--(add|remove|set|reload)'
 MUTATING+='|^(shutdown|reboot)\b|^subscription-manager (repos|config|register|attach)\b|^flatpak (install|update|uninstall|remote-add|remote-modify)\b'
 MUTATING+='|^fwupdmgr (update|refresh|install)\b|^dconf update|^fedora-third-party enable|^amazon-linux-extras install|^yum-config-manager'
 mut=$(grep -h 'STUB> ' "$WORK"/*.log | sed 's/^ *STUB> //' | grep -E "$MUTATING" | sort -u)

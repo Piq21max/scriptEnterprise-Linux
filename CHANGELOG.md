@@ -2,6 +2,22 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
+## [8.6] – 12/12/2026
+
+Pilotage complet des mises à jour ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).
+
+### Ajouté
+- `--upgrade full|security|minimal|sync|none` (et `--no-upgrade`) : mise à jour pendant l'exécution, par `dnf upgrade`, `upgrade --security`, `upgrade-minimal`, `distro-sync` (équivalents yum sur EL7).
+- `--upgrade-exclude LISTE` : paquets tenus à l'écart de cette mise à jour seulement.
+- `--auto-updates no|check|download|security|all` : mises à jour automatiques quotidiennes par dnf-automatic, dnf5-automatic ou yum-cron (`--auto-security` reste un raccourci de `security`).
+- `--auto-reboot never|when-needed|when-changed` (dnf5, et dnf 4.16 et après : EL10, Fedora ; support détecté dans le fichier livré) et `--auto-time HH:MM` (minuteur systemd à heure fixe, sans délai aléatoire).
+- Assistant : nouvelle étape « 6/7 Mises à jour » ; récapitulatif « Mise à jour maintenant » et « Mises à jour auto. ».
+- Banc de test : 27 contrôles sur les modes et les gestionnaires (vérifiés en échec sur la 8.5) ; essais réels avec `--upgrade-exclude`, `--auto-updates` et `--auto-time`.
+
+### Modifié
+- `--fedora-upgrade` impose une mise à jour complète préalable, comme le recommande dnf.
+- Les remarques « pas d'avis de sécurité » (CentOS Stream, CentOS 7) s'affichent dès le récapitulatif.
+
 ## [8.5] – 12/12/2026
 
 Relecture intégrale du dépôt et documentation de l'architecture.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.5 - 12/2026                                     A exécuter en root
+#  Version 8.6 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
@@ -49,6 +49,9 @@
 #      chaque console web est ouverte au pare-feu (firewalld), limitée au réseau
 #      --admin-source s'il est donné ; SELinux n'est jamais assoupli, ses refus
 #      survenus pendant l'exécution sont signalés dans le bilan.
+#    - Mises à jour pilotées : maintenant (--upgrade full | security | minimal | sync
+#      | none) et ensuite (--auto-updates check | download | security | all, avec
+#      redémarrage et heure au choix).
 #    - En machine virtuelle, les outils d'intégration de l'hyperviseur détecté sont
 #      installés (agent QEMU, open-vm-tools, démons Hyper-V, Xen, VirtualBox).
 #    - Compatible bash 4.2 (EL7) : pas de « set -u » ni de fonctionnalités récentes.
@@ -56,7 +59,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly SCRIPT_VERSION="8.5"   # pas « VERSION » : nom réservé par /etc/os-release
+readonly SCRIPT_VERSION="8.6"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -100,7 +103,11 @@ ENABLE_MULTIMEDIA=$U  # RPM Fusion + codecs
 ENABLE_FLATPAK=$U
 ENABLE_COCKPIT=$U
 ADMIN_SOURCE=$U       # réseau autorisé pour les consoles web (Cockpit, Netdata, Grafana) ; vide = zone
-AUTO_SECURITY=$U
+UPGRADE_MODE=$U       # full | security | minimal | sync | none : mise à jour pendant l'exécution
+UPGRADE_EXCLUDE=$U    # paquets tenus à l'écart de cette mise à jour (virgules, motifs acceptés)
+AUTO_UPDATES=$U       # no | check | download | security | all : mises à jour automatiques ensuite
+AUTO_REBOOT=$U        # never | when-needed | when-changed (après une mise à jour automatique)
+AUTO_TIME=$U          # HH:MM : heure fixe du minuteur ; vide = heure de la distribution
 REBOOT=$U             # ask | no | yes
 APPS=$U               # liste séparée par des virgules (voir APP_KEYS)
 FEDORA_TARGET=$U      # Fedora : 0 = rester, next = version suivante, ou numéro (N+1 / N+2)
@@ -550,6 +557,7 @@ valid_php()     { [[ -z $1 || $1 =~ ^[5-9]\.[0-9]$ ]] || { echo "  Format attend
 valid_num()     { [[ -z $1 || $1 =~ ^[0-9]{1,3}$ ]] || { echo "  Format attendu : un nombre (ex. 17)"; return 1; }; }
 valid_numlist() { [[ -z $1 || $1 =~ ^[0-9]{1,2}(,[0-9]{1,2})*$ ]] || { echo "  Format attendu : 17,21"; return 1; }; }
 valid_pylist()  { [[ -z $1 || $1 =~ ^3\.[0-9]{1,2}(,3\.[0-9]{1,2})*$ ]] || { echo "  Format attendu : 3.11,3.12"; return 1; }; }
+valid_time()    { [[ -z $1 || $1 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "  Format attendu : HH:MM (ex. 03:30)"; return 1; }; }
 valid_kflavor() { [[ -z $1 || $1 == lt || $1 == ml ]] || { echo "  Valeurs : lt ou ml"; return 1; }; }
 valid_kernels() { [[ -z $1 ]] || { [[ $1 =~ ^[0-9]+$ ]] && (( $1 >= 2 && $1 <= 10 )); } || { echo "  Nombre de 2 à 10"; return 1; }; }
 valid_modules() {
@@ -641,6 +649,29 @@ guest_label() {
   esac
 }
 reboot_label() { case $1 in ask) echo "demander à la fin" ;; yes) echo "automatique (1 min)" ;; *) echo "non" ;; esac; }
+upgrade_label() {
+  case $1 in
+    full)     echo "complète" ;;
+    security) echo "correctifs de sécurité seulement" ;;
+    minimal)  echo "minimale (correctifs publiés, versions les plus proches)" ;;
+    sync)     echo "synchronisation avec les dépôts (distro-sync)" ;;
+    none)     echo "aucune" ;;
+    *)        echo "$1" ;;
+  esac
+}
+auto_label() {
+  case $1 in
+    no)       echo "non" ;;
+    check)    echo "vérifier et signaler" ;;
+    download) echo "télécharger sans installer" ;;
+    security) echo "installer les correctifs de sécurité" ;;
+    all)      echo "installer toutes les mises à jour" ;;
+    *)        echo "$1" ;;
+  esac
+}
+auto_reboot_label() {
+  case $1 in never) echo "jamais" ;; when-needed) echo "si nécessaire" ;; when-changed) echo "après toute mise à jour" ;; *) echo "$1" ;; esac
+}
 # repo_summary : dépôts qui seront configurés (récapitulatif).
 repo_summary() {
   local s="EPEL"
@@ -682,8 +713,18 @@ Système
                            défaut auto ; --no-guest-tools équivaut à « no »
       --fedora-upgrade V   Fedora : « next » (N+1), un numéro (N+1 ou N+2), ou 0 = aucune
       --fedora-upgrade-allowerasing   Autorise la suppression des paquets qui bloquent
-      --auto-security      Correctifs de sécurité automatiques (dnf-automatic / yum-cron)
       --reboot / --no-reboot   Redémarrer ou non si nécessaire à la fin
+Mises à jour
+      --upgrade MODE       Pendant l'exécution : full (défaut, tous les paquets) | security
+                           (correctifs de sécurité) | minimal (correctifs publiés, versions les
+                           plus proches) | sync (distro-sync) | none ; --no-upgrade = none
+      --upgrade-exclude LISTE   Paquets tenus à l'écart de cette mise à jour, ex. kernel*,nvidia*
+      --auto-updates MODE  Ensuite, chaque jour (dnf-automatic / yum-cron) : no (défaut) |
+                           check (signaler) | download (télécharger) | security | all
+                           --auto-security = --auto-updates security
+      --auto-reboot MODE   never (défaut) | when-needed | when-changed (dnf5, dnf >= 4.16)
+      --auto-time HH:MM    Heure fixe des mises à jour automatiques (systemd)
+      Remarque : « dnf update » est un alias de « dnf upgrade » ; les enchaîner ne fait rien de plus.
 Dépôts et logiciels
       --extra-repos        Dépôts étendus (EL : HA, temps réel, SAP, SCL, centosplus... ;
                            Fedora : dépôts tiers Fedora - Chrome, Steam, NVIDIA)
@@ -727,7 +768,14 @@ parse_args() {
       --pac)             need_arg "$@"; PAC_URL=$2; shift ;;
       --profile)         need_arg "$@"; PROFILE=$2; shift ;;
       --firmware)        need_arg "$@"; FIRMWARE=$2; shift ;;
-      --auto-security)   AUTO_SECURITY=1 ;;
+      --auto-security)   AUTO_UPDATES=security ;;
+      --auto-updates)    need_arg "$@"; AUTO_UPDATES=$2; shift ;;
+      --no-auto-updates) AUTO_UPDATES=no ;;
+      --auto-reboot)     need_arg "$@"; AUTO_REBOOT=$2; shift ;;
+      --auto-time)       need_arg "$@"; AUTO_TIME=$2; shift ;;
+      --upgrade)         need_arg "$@"; UPGRADE_MODE=$2; shift ;;
+      --no-upgrade)      UPGRADE_MODE=none ;;
+      --upgrade-exclude) need_arg "$@"; UPGRADE_EXCLUDE=${2// /}; shift ;;
       --reboot)          REBOOT=yes ;;
       --no-reboot)       REBOOT=no ;;
       --extra-repos)     EXTRA_REPOS=1 ;;
@@ -763,6 +811,9 @@ parse_args() {
   case $PROFILE in "$U"|auto|desktop|server) ;; *) die "Profil invalide : $PROFILE" ;; esac
   case $FIRMWARE in "$U"|no|check|apply) ;; *) die "Mode firmware invalide : $FIRMWARE (no, check ou apply)" ;; esac
   case $GUEST_TOOLS in "$U"|auto|no) ;; *) die "Outils invité : auto ou no (reçu : $GUEST_TOOLS)" ;; esac
+  case $UPGRADE_MODE in "$U"|full|security|minimal|sync|none) ;; *) die "Mise à jour invalide : $UPGRADE_MODE (full, security, minimal, sync ou none)" ;; esac
+  case $AUTO_UPDATES in "$U"|no|check|download|security|all) ;; *) die "Mises à jour automatiques invalides : $AUTO_UPDATES (no, check, download, security ou all)" ;; esac
+  case $AUTO_REBOOT in "$U"|never|when-needed|when-changed) ;; *) die "Redémarrage automatique invalide : $AUTO_REBOOT (never, when-needed ou when-changed)" ;; esac
   if ! is_unset PROXY_URL && [[ -n $PROXY_URL ]]; then valid_proxy "$PROXY_URL" >/dev/null || die "Proxy invalide : $PROXY_URL"; fi
   if ! is_unset ADMIN_SOURCE; then valid_cidr "$ADMIN_SOURCE" >/dev/null || die "Réseau invalide : $ADMIN_SOURCE"; fi
   if ! is_unset PAC_URL; then valid_url "$PAC_URL" >/dev/null || die "URL PAC invalide : $PAC_URL"; fi
@@ -772,7 +823,8 @@ parse_args() {
   local o name fn
   for o in "PHP_VER:valid_php" "NODE_VER:valid_num" "PG_VER:valid_num" "JAVA_VERS:valid_numlist" \
            "PYTHON_VERS:valid_pylist" "KERNEL_FLAVOR:valid_kflavor" "KERNELS_KEEP:valid_kernels" "MODULES:valid_modules" \
-           "PKG_GROUPS:valid_list" "FLATPAKS:valid_list" "USER_PKGS:valid_list" "LOCK_PKGS:valid_list"; do
+           "PKG_GROUPS:valid_list" "FLATPAKS:valid_list" "USER_PKGS:valid_list" "LOCK_PKGS:valid_list" \
+           "UPGRADE_EXCLUDE:valid_list" "AUTO_TIME:valid_time"; do
     name=${o%%:*}; fn=${o#*:}
     is_unset "$name" || "$fn" "${!name}" >/dev/null || die "Valeur invalide pour $name : ${!name}"
   done
@@ -1127,8 +1179,43 @@ wizard_versions() {
   return 0
 }
 
-# Étape 6 : dépôts, codecs, Flatpak, Cockpit, correctifs automatiques et redémarrage,
-# seulement si l'utilisateur veut personnaliser les valeurs par défaut.
+# Étape 6 : mises à jour, maintenant (dnf upgrade) et ensuite (dnf-automatic / yum-cron).
+wizard_updates() {
+  if is_unset UPGRADE_MODE; then
+    ask_menu UPGRADE_MODE "Mise à jour du système pendant la configuration :" 1 \
+      "full|Complète : tous les paquets (recommandé)" \
+      "security|Correctifs de sécurité seulement" \
+      "minimal|Minimale : correctifs publiés, versions les plus proches" \
+      "sync|Synchronisation avec les dépôts (distro-sync)" \
+      "none|Aucune"
+  fi
+  if [[ $UPGRADE_MODE != none ]] && is_unset UPGRADE_EXCLUDE; then
+    ask_text UPGRADE_EXCLUDE "Paquets à tenir à l'écart de cette mise à jour (ex. kernel*, Entrée = aucun)" "" valid_list
+  fi
+  if is_unset AUTO_UPDATES; then
+    ask_menu AUTO_UPDATES "Mises à jour automatiques ensuite, chaque jour ($AUTOSEC_PKG) :" 1 \
+      "no|Aucune" \
+      "check|Vérifier et signaler seulement" \
+      "download|Télécharger sans installer" \
+      "security|Installer les correctifs de sécurité" \
+      "all|Installer toutes les mises à jour"
+  fi
+  if [[ $AUTO_UPDATES == security || $AUTO_UPDATES == all ]]; then
+    if is_unset AUTO_REBOOT && auto_reboot_ok; then
+      ask_menu AUTO_REBOOT "Redémarrage après une mise à jour automatique :" 1 \
+        "never|Jamais (à planifier soi-même)" \
+        "when-needed|Si nécessaire (noyau, systemd, glibc...)" \
+        "when-changed|Après toute mise à jour"
+    fi
+  fi
+  if [[ $AUTO_UPDATES != no && $PM != yum ]] && is_unset AUTO_TIME; then
+    ask_text AUTO_TIME "Heure des mises à jour automatiques (HH:MM, Entrée = vers 6 h)" "" valid_time
+  fi
+  return 0
+}
+
+# Étape 7 : dépôts, codecs, Flatpak, Cockpit et redémarrage final, seulement si
+# l'utilisateur veut personnaliser les valeurs par défaut.
 wizard_options() {
   local custom extra=""
   [[ $PROFILE == desktop ]] && extra=", RPM Fusion + codecs, Flathub"
@@ -1136,7 +1223,7 @@ wizard_options() {
   [[ $FAMILY == ol ]] && base='EPEL Oracle + Fedora, '
   [[ $FAMILY == fedora ]] && base=''
   echo "  Par défaut : ${base}Remi, Microsoft, Cockpit$extra ;"
-  echo "  pas de dépôts étendus, pas de correctifs automatiques."
+  echo "  pas de dépôts étendus."
   ask_yn custom "Personnaliser ces choix ?" n
   (( custom )) || return 0
   is_unset ENABLE_REMI      && ask_yn ENABLE_REMI "Dépôt Remi (PHP...) ?" o
@@ -1153,7 +1240,6 @@ wizard_options() {
   if [[ $ENABLE_COCKPIT == 1 ]] && is_unset ADMIN_SOURCE; then
     ask_text ADMIN_SOURCE "Réseau autorisé pour Cockpit et les consoles web (CIDR, vide = toute la zone)" "" valid_cidr
   fi
-  is_unset AUTO_SECURITY && ask_yn AUTO_SECURITY "Appliquer automatiquement les correctifs de sécurité ($AUTOSEC_PKG) ?" n
   if is_unset REBOOT; then
     ask_menu REBOOT "Si un redémarrage est nécessaire à la fin :" 1 \
       "ask|Me demander" "no|Ne pas redémarrer" "yes|Redémarrer automatiquement (dans 1 min)"
@@ -1201,7 +1287,20 @@ apply_defaults() {
   is_unset ENABLE_MICROSOFT  && ENABLE_MICROSOFT=1
   is_unset ENABLE_COCKPIT    && ENABLE_COCKPIT=1
   is_unset ADMIN_SOURCE    && ADMIN_SOURCE=""
-  is_unset AUTO_SECURITY     && AUTO_SECURITY=0
+  is_unset UPGRADE_MODE      && UPGRADE_MODE=full
+  is_unset UPGRADE_EXCLUDE   && UPGRADE_EXCLUDE=""
+  [[ $UPGRADE_MODE == none ]] && UPGRADE_EXCLUDE=""
+  is_unset AUTO_UPDATES      && AUTO_UPDATES=no
+  is_unset AUTO_REBOOT       && AUTO_REBOOT=never
+  is_unset AUTO_TIME         && AUTO_TIME=""
+  if [[ $AUTO_UPDATES == no ]]; then AUTO_REBOOT=never; AUTO_TIME=""; fi
+  if [[ $AUTO_REBOOT != never && $AUTO_UPDATES != security && $AUTO_UPDATES != all ]]; then
+    note "--auto-reboot ignoré : rien n'est installé automatiquement en mode « $AUTO_UPDATES »."; AUTO_REBOOT=never
+  fi
+  if [[ $AUTO_REBOOT != never ]] && ! auto_reboot_ok; then
+    warn "--auto-reboot non pris en charge par $AUTOSEC_PKG ici (EL8 / EL9 : dnf 4.14 et avant ; EL7 : yum-cron) : redémarrer soi-même après les mises à jour (needs-restarting -r)."
+    AUTO_REBOOT=never
+  fi
   is_unset APPS              && APPS=""
   local v
   for v in PKG_GROUPS FLATPAKS PHP_VER NODE_VER PG_VER JAVA_VERS PYTHON_VERS KERNEL_FLAVOR MODULES USER_PKGS LOCK_PKGS KERNELS_KEEP; do
@@ -1222,6 +1321,13 @@ apply_defaults() {
         FEDORA_TARGET=0
       fi
     fi
+  fi
+  if [[ $FEDORA_TARGET != 0 && $UPGRADE_MODE != full ]]; then
+    note "Mise à niveau de Fedora : mise à jour complète préalable (recommandée par dnf), au lieu de « $(upgrade_label "$UPGRADE_MODE") »."
+    UPGRADE_MODE=full
+  fi
+  if [[ $FAMILY == centos ]] && [[ $UPGRADE_MODE == security || $UPGRADE_MODE == minimal || $AUTO_UPDATES == security ]]; then
+    note "$OS_NAME ne publie pas d'avis de sécurité : les modes « security » et « minimal » n'y installent rien (choisir full ou all)."
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
   return 0
@@ -1256,7 +1362,13 @@ recap() {
   [[ -n $FLATPAKS ]] && row "Flatpak (Flathub)" "$FLATPAKS"
   row "Groupes de paquets" "${PKG_GROUPS:-aucun}"
   row "Versions" "$(versions_summary)"
-  row "Correctifs automatiques" "$(yn "$AUTO_SECURITY")"
+  row "Mise à jour maintenant" "$(upgrade_label "$UPGRADE_MODE")${UPGRADE_EXCLUDE:+ (sauf $UPGRADE_EXCLUDE)}"
+  local auto; auto=$(auto_label "$AUTO_UPDATES")
+  if [[ $AUTO_UPDATES != no ]]; then
+    auto+=", ${AUTO_TIME:-vers 6 h}"
+    [[ $AUTO_UPDATES == security || $AUTO_UPDATES == all ]] && auto+=", redémarrage : $(auto_reboot_label "$AUTO_REBOOT")"
+  fi
+  row "Mises à jour auto." "$auto"
   row "Redémarrage final" "$(reboot_label "$REBOOT")"
   row "Mode" "$( (( DRY_RUN )) && echo 'SIMULATION (aucune modification)' || echo 'réel')"
   for n in "${NOTICES[@]}"; do printf '  ! %s\n' "$n"; done
@@ -1268,7 +1380,7 @@ wizard() {
   local go
   printf '\n%sConfigEL %s%s : %s (%s, %s)\n' "$BOLD" "$SCRIPT_VERSION" "$NORM" "$OS_NAME" "$REL" "$ARCH"
   echo "Entrée = valeur proposée entre crochets. Ctrl+C = abandon (rien n'est encore modifié)."
-  title "1/6 Profil"
+  title "1/7 Profil"
   if is_unset PROFILE; then
     local def=2; [[ $DETECTED_PROFILE == desktop ]] && def=1
     echo "  Détecté : $(profile_label "$DETECTED_PROFILE")"
@@ -1277,11 +1389,12 @@ wizard() {
   else
     echo "  Fixé par option : $(profile_label "$PROFILE")"
   fi
-  title "2/6 Proxy";          wizard_proxy
-  title "3/6 Firmware, virtualisation et version du système"; wizard_firmware; wizard_guest; wizard_fedora_upgrade
-  title "4/6 Applications";   wizard_apps
-  title "5/6 Groupes de paquets et versions"; wizard_groups; wizard_versions
-  title "6/6 Autres options"; wizard_options
+  title "2/7 Proxy";          wizard_proxy
+  title "3/7 Firmware, virtualisation et version du système"; wizard_firmware; wizard_guest; wizard_fedora_upgrade
+  title "4/7 Applications";   wizard_apps
+  title "5/7 Groupes de paquets et versions"; wizard_groups; wizard_versions
+  title "6/7 Mises à jour";   wizard_updates
+  title "7/7 Autres options"; wizard_options
   apply_defaults
   title "Récapitulatif";      recap
   echo
@@ -2075,15 +2188,43 @@ do_thirdparty() {
   (( ENABLE_REMI || ENABLE_MICROSOFT )) || rpmfusion_needed || info "Aucun dépôt tiers demandé."
 }
 
-# do_upgrade : mise à jour complète du système, métadonnées rafraîchies.
+# do_upgrade : mise à jour du système selon UPGRADE_MODE, métadonnées rafraîchies.
+#   full     : dnf upgrade          (« dnf update » en est un simple alias)
+#   security : dnf upgrade --security / yum update --security
+#   minimal  : dnf upgrade-minimal  / yum update-minimal (versions les plus proches
+#              qui corrigent un avis publié)
+#   sync     : dnf distro-sync      (aligne sur les dépôts, rétrogradation comprise)
+#   none     : rien ; les paquets installés ensuite arrivent quand même à jour
+# UPGRADE_EXCLUDE tient des paquets à l'écart de cette transaction seulement
+# (pour un blocage durable : --versionlock).
 do_upgrade() {
-  step "Mise à jour du système"
-  if [[ $PM != yum ]]; then
-    run "${PMC[@]}" upgrade --refresh
-  else
-    try yum -q clean expire-cache
-    run "${PMC[@]}" upgrade
+  if [[ $UPGRADE_MODE == none ]]; then
+    info "Mise à jour du système : non demandée (--upgrade none)."; return 0
   fi
+  step "Mise à jour du système ($(upgrade_label "$UPGRADE_MODE"))"
+  local cmd=() x=() l=() p
+  if [[ -n $UPGRADE_EXCLUDE ]]; then
+    IFS=, read -r -a l <<<"$UPGRADE_EXCLUDE"
+    for p in "${l[@]}"; do x+=("--exclude=$p"); done
+  fi
+  if [[ $PM == yum ]]; then
+    try yum -q clean expire-cache
+    case $UPGRADE_MODE in
+      full)     cmd=(upgrade) ;;
+      security) cmd=(update --security) ;;
+      minimal)  cmd=(update-minimal) ;;
+      sync)     cmd=(distro-sync) ;;
+    esac
+  else
+    case $UPGRADE_MODE in
+      full)     cmd=(upgrade) ;;
+      security) cmd=(upgrade --security) ;;
+      minimal)  cmd=(upgrade-minimal) ;;
+      sync)     cmd=(distro-sync) ;;
+    esac
+    cmd+=(--refresh)
+  fi
+  run "${PMC[@]}" "${cmd[@]}" "${x[@]}"
 }
 
 # do_packages : paquets de base en une transaction (Cockpit, fwupd, correctifs
@@ -2093,7 +2234,7 @@ do_packages() {
   local p=("${EXTRA_PKGS[@]}")
   (( ENABLE_COCKPIT ))    && p+=("${COCKPIT_PKGS[@]}")
   [[ $FIRMWARE != no ]]   && p+=(fwupd)
-  (( AUTO_SECURITY ))     && p+=("$AUTOSEC_PKG")
+  [[ $AUTO_UPDATES != no ]] && p+=("$AUTOSEC_PKG")
   (( ENABLE_FLATPAK ))    && p+=(flatpak)
   [[ $ENABLE_MULTIMEDIA == 1 && $FAMILY != fedora ]] && p+=("${MULTIMEDIA_PKGS[@]}")
   if (( ${#p[@]} )); then pkg_install "${p[@]}"; else info "Aucun paquet à installer."; fi
@@ -2257,26 +2398,71 @@ do_cockpit() {
   fw_apply
 }
 
-# do_autosec : correctifs de sécurité automatiques (dnf-automatic, dnf5 ou yum-cron).
-do_autosec() {
-  (( AUTO_SECURITY )) || return 0
-  step "Correctifs de sécurité automatiques ($AUTOSEC_PKG)"
-  [[ $FAMILY == centos ]] && note "CentOS ne publie pas d'errata de sécurité : $AUTOSEC_PKG n'appliquera rien en mode « security »."
-  if [[ $PM == yum ]]; then
-    ini_set /etc/yum/yum-cron.conf commands update_cmd security
-    ini_set /etc/yum/yum-cron.conf commands apply_updates yes
-  else          # dnf 4 et dnf5 lisent /etc/dnf/automatic.conf (dnf5 : surcharges seulement)
-    ini_set /etc/dnf/automatic.conf commands upgrade_type security
-    ini_set /etc/dnf/automatic.conf commands apply_updates yes
-  fi
+# do_autoupdates : mises à jour automatiques (dnf-automatic, dnf5-automatic ou
+# yum-cron) selon AUTO_UPDATES :
+#   check    : vérifier et signaler (journalctl), rien n'est téléchargé
+#   download : télécharger, installer soi-même plus tard
+#   security : installer les correctifs de sécurité ; all : tout installer
+# AUTO_REBOOT règle le redémarrage (option « reboot » de dnf5 et de dnf >= 4.16,
+# détectée dans le fichier livré) ; AUTO_TIME fixe l'heure du minuteur systemd.
+do_autoupdates() {
+  [[ $AUTO_UPDATES == no ]] && return 0
+  step "Mises à jour automatiques : $(auto_label "$AUTO_UPDATES") ($AUTOSEC_PKG)"
   if (( ! DRY_RUN )) && ! installed "$AUTOSEC_PKG"; then
-    warn "$AUTOSEC_PKG absent : correctifs automatiques non activés."; return 0
+    warn "$AUTOSEC_PKG absent : mises à jour automatiques non activées."; return 0
+  fi
+  local dl=yes ap=no type=default conf=/etc/dnf/automatic.conf
+  case $AUTO_UPDATES in
+    check)    dl=no ;;
+    security) ap=yes; type=security ;;
+    all)      ap=yes ;;
+  esac
+  if [[ $PM == yum ]]; then
+    conf=/etc/yum/yum-cron.conf
+    ini_set "$conf" commands update_cmd "$type"
+  else          # dnf 4 et dnf5 lisent /etc/dnf/automatic.conf (dnf5 : surcharges seulement)
+    ini_set "$conf" commands upgrade_type "$type"
+  fi
+  ini_set "$conf" commands download_updates "$dl"
+  ini_set "$conf" commands apply_updates "$ap"
+  if [[ $ap == yes ]] && auto_reboot_ok; then
+    ini_set "$conf" commands reboot "$AUTO_REBOOT"
+  fi
+  if [[ -n $AUTO_TIME ]]; then
+    if [[ $PM == yum ]]; then
+      note "yum-cron suit cron.daily (anacron) : heure $AUTO_TIME non appliquée."
+    else
+      # Fichier complémentaire : l'heure remplace celle de la distribution, sans délai aléatoire
+      write_file "/etc/systemd/system/$AUTOSEC_UNIT.d/configel.conf" "[Timer]
+OnCalendar=
+OnCalendar=*-*-* $AUTO_TIME:00
+RandomizedDelaySec=0" 644
+      if (( DRY_RUN )) || systemd_running; then run systemctl daemon-reload; fi
+    fi
   fi
   svc_enable "$AUTOSEC_UNIT"
+  if [[ $PM != yum ]]; then
+    info "Rapports : journalctl -u ${AUTOSEC_UNIT%.timer}.service ; prochaine exécution : systemctl list-timers $AUTOSEC_UNIT"
+  fi
   if [[ -n $PROXY_URL && -n $PROXY_USER ]]; then
     warn "$AUTOSEC_PKG ne connaîtra pas le proxy (identifiant) : renseigner proxy, proxy_username et proxy_password dans la configuration de dnf/yum."
   elif [[ -n $PROXY_URL ]] && (( ! PERSIST_PROXY )); then
     warn "$AUTOSEC_PKG ne connaîtra pas le proxy : relancer avec --persist-proxy ou le configurer à la main."
+  fi
+}
+
+# auto_reboot_ok : l'outil de mises à jour automatiques sait-il redémarrer ?
+# dnf5 : oui ; dnf 4 : seulement si son fichier livré connaît « reboot » (4.16 et
+# après : EL10, Fedora ; pas EL8 ni EL9) ; yum-cron : non.
+auto_reboot_ok() {
+  case $PM in
+    dnf5) return 0 ;;
+    yum)  return 1 ;;
+  esac
+  if [[ -f /etc/dnf/automatic.conf ]]; then
+    grep -qE '^[#[:space:]]*reboot[[:space:]]*=' /etc/dnf/automatic.conf
+  else                                  # paquet pas encore installé : selon la version
+    (( EL >= 10 )) || [[ $FAMILY == fedora ]]
   fi
 }
 
@@ -2429,7 +2615,7 @@ do_versions
 do_flatpak
 do_firmware
 do_cockpit
-do_autosec
+do_autoupdates
 do_pac
 do_fedora_upgrade
 do_summary
