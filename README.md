@@ -124,6 +124,10 @@ Ces tests valident la logique du script, pas le comportement réel des dépôts 
 
 Les versions intermédiaires (2.0 à 8.1) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
+## Sécurité
+
+Les failles se signalent en privé (onglet **Security and quality** → **Report a vulnerability**), pas dans un ticket public. La politique complète, les précautions prises par le script et les contrôles automatiques du dépôt (ShellCheck dans Code scanning, CodeQL, Dependabot, détection de secrets) sont décrits dans [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 Distribué sous licence MIT : voir [LICENSE](LICENSE).

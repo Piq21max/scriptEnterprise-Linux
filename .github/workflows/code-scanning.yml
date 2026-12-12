@@ -1,0 +1,61 @@
+# Analyse ShellCheck envoyée à « Code scanning » (onglet Security and quality).
+# Chaque remarque de ShellCheck devient une alerte, suivie dans le temps (ouverte,
+# corrigée, ignorée). CodeQL, qui analyse les workflows GitHub Actions eux-mêmes,
+# est activé séparément en « configuration par défaut » dans les réglages du dépôt.
+# Les versions archivées (historique/) ne sont pas analysées.
+name: Code scanning (ShellCheck)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"    # chaque lundi à 06:17 UTC (nouvelles règles ShellCheck)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    name: ShellCheck vers Code scanning
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write     # envoi des résultats à Code scanning
+    env:
+      SHELLCHECK_VERSION: v0.11.0
+      # Somme publiée par GitHub pour shellcheck-v0.11.0.linux.x86_64.tar.xz
+      SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Installer ShellCheck (somme de contrôle vérifiée)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" \
+            "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          sudo install -m 755 "$RUNNER_TEMP/shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
+          shellcheck --version
+
+      - name: Analyse et conversion au format SARIF
+        run: |
+          set +e
+          shellcheck -f json1 ConfigEL.sh tests/run-tests.sh tests/stubs/* tests/stubs-dnf5/* > "$RUNNER_TEMP/shellcheck.json"
+          rc=$?
+          set -e
+          # 0 = rien à signaler, 1 = remarques trouvées ; au-delà, ShellCheck a échoué
+          [ "$rc" -le 1 ] || exit "$rc"
+          python3 .github/scripts/shellcheck_sarif.py "${SHELLCHECK_VERSION#v}" \
+            < "$RUNNER_TEMP/shellcheck.json" > "$RUNNER_TEMP/shellcheck.sarif"
+
+      - name: Envoi vers Code scanning
+        # Les demandes de fusion venant d'une copie (fork) n'ont pas le droit d'envoyer
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/shellcheck.sarif
+          category: shellcheck

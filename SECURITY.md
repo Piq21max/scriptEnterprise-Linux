@@ -1,0 +1,42 @@
+# Politique de sécurité
+
+## Versions maintenues
+
+| Version | Maintenue |
+|---|---|
+| 8.2 (`ConfigEL.sh` à la racine) | oui |
+| 8.1 et antérieures (`historique/`) | non – conservées pour mémoire |
+
+## Signaler une vulnérabilité
+
+Merci de **ne pas ouvrir de ticket public** pour une faille de sécurité.
+
+Utilisez le signalement privé de GitHub : onglet **Security and quality** du dépôt, puis **Report a vulnerability**. Le signalement n'est visible que par le mainteneur. Indiquez si possible :
+
+- la version du script (`./ConfigEL.sh --help` ou l'en-tête du fichier) ;
+- la distribution et sa version ;
+- les options utilisées et la partie utile du journal (`/var/log/configel/`), **mot de passe retiré** ;
+- l'impact constaté et, si vous en avez une, une piste de correction.
+
+Il s'agit d'un projet personnel : chaque signalement est examiné dans les meilleurs délais, sans engagement de délai. Une fois corrigée, la faille est décrite dans un avis de sécurité du dépôt.
+
+## Périmètre
+
+Concerné : le script `ConfigEL.sh` (ce qu'il exécute en root, les fichiers qu'il écrit, la façon dont il traite le proxy et ses identifiants).
+
+Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPEL, Remi, RPM Fusion, Microsoft, Google, Docker…). Signalez leurs failles à leurs éditeurs.
+
+## Précautions prises par le script
+
+- Il s'exécute en root : à lancer d'abord en simulation (`-n`), puis sur une machine virtuelle.
+- Les dépôts ajoutés sont signés (clé GPG importée depuis le site de l'éditeur, en HTTPS) et la vérification des signatures reste active.
+  Exception, conforme à la documentation de RPM Fusion : sur Enterprise Linux, le paquet qui *déclare* les dépôts RPM Fusion est installé sans vérification de signature ; les paquets installés ensuite depuis ces dépôts sont, eux, vérifiés.
+- Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
+- Les saisies écrites dans des fichiers système (liste « sans proxy », URL du fichier PAC, listes de paquets) sont contrôlées.
+
+## Contrôles automatiques du dépôt
+
+- **ShellCheck** à chaque envoi, résultats suivis dans Code scanning ;
+- **CodeQL** sur les workflows GitHub Actions ;
+- **Dependabot** : alertes et mises à jour des actions GitHub utilisées ;
+- **Secret scanning** avec protection à l'envoi (push protection).
