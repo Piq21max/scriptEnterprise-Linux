@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.3 - 12/2026                                     A exécuter en root
+#  Version 8.4 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
@@ -30,7 +30,7 @@
 #     1. Configuration (valeurs à adapter)     9. Options de ligne de commande
 #     2. Choix de l'utilisateur, état interne 10. Détection du système
 #     3. Outils généraux                      11. Assistant interactif
-#     4. Gestionnaire de paquets              12. Applications complémentaires
+#     4. Paquets, services, pare-feu          12. Applications complémentaires
 #     5. Réseau et proxy                      13. Groupes et versions
 #     6. Validation des saisies               14. Étapes d'exécution (do_*)
 #     7. Questions de l'assistant             15. Bilan et redémarrage
@@ -49,7 +49,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly SCRIPT_VERSION="8.3"   # pas « VERSION » : nom réservé par /etc/os-release
+readonly SCRIPT_VERSION="8.4"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -83,13 +83,14 @@ PERSIST_PROXY=$U
 PAC_URL=$U
 PROFILE=$U            # desktop | server
 FIRMWARE=$U           # no | check | apply
+GUEST_TOOLS=$U        # auto = outils d'intégration de l'hyperviseur détecté | no
 EXTRA_REPOS=$U
 ENABLE_REMI=$U
 ENABLE_MICROSOFT=$U
 ENABLE_MULTIMEDIA=$U  # RPM Fusion + codecs
 ENABLE_FLATPAK=$U
 ENABLE_COCKPIT=$U
-COCKPIT_SOURCE=$U
+ADMIN_SOURCE=$U       # réseau autorisé pour les consoles web (Cockpit, Netdata, Grafana) ; vide = zone
 AUTO_SECURITY=$U
 REBOOT=$U             # ask | no | yes
 APPS=$U               # liste séparée par des virgules (voir APP_KEYS)
@@ -111,16 +112,17 @@ INTERACTIVE=$U
 DRY_RUN=0
 
 # ------------------------------ État interne ---------------------------------
-# OS_RELEASE, OSTREE_FLAG et SYSFS_PCI peuvent être surchargés par l'environnement
-# pour tester le script en simulant un autre système.
+# OS_RELEASE, OSTREE_FLAG, SYSFS_PCI et SYSFS_DMI peuvent être surchargés par
+# l'environnement pour tester le script en simulant un autre système.
 readonly SCRIPT_NAME=${0##*/}
 readonly OS_RELEASE=${OS_RELEASE:-/etc/os-release}
 readonly OSTREE_FLAG=${OSTREE_FLAG:-/run/ostree-booted}
 readonly SYSFS_PCI=${SYSFS_PCI:-/sys/bus/pci/devices}
+readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}      # fabricant et modèle (hyperviseur)
 readonly MS_KEY=https://packages.microsoft.com/keys/microsoft.asc
 # Catalogue des applications et dépôts complémentaires (proposés selon le système)
 readonly APP_KEYS=(chrome edge brave vscode intune office remmina vlc keepassxc nvidia
-                   podman docker hashicorp grafana gh elrepo admin reseau fail2ban)
+                   podman docker hashicorp grafana netdata gh elrepo admin reseau fail2ban)
 # Applications Flatpak proposées (identifiant Flathub|libellé) ; tout autre identifiant est accepté
 readonly FLATPAK_CATALOG=("com.slack.Slack|Slack" "us.zoom.Zoom|Zoom" "org.signal.Signal|Signal"
   "com.bitwarden.desktop|Bitwarden" "org.keepassxc.KeePassXC|KeePassXC" "com.spotify.Client|Spotify"
@@ -133,6 +135,8 @@ WARNINGS=(); NOTICES=(); SM_PROXY=(); PMC=()
 REBOOT_NEEDED=0; IS_VM=0; CRB_DONE=0; PROXY_SRC=""; START=$SECONDS
 UPGRADE_READY=0; EDGE_DONE=0; EL=0; FEDORA_VER=0; REL=""; IS_STREAM=0   # REL = libellé : « EL9 » ou « Fedora 44 »
 SL_OBSOLETE=0; PM_CONF=""
+HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); AUDIT_START=""   # virtualisation, services, SELinux
+FW_STATE=""; FW_CMD=(); FW_ZONE=""; FW_LIVE=0; FW_CHANGED=0        # pare-feu (voir fw_init)
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
 
@@ -186,7 +190,7 @@ write_file() {
   return 0
 }
 
-# ================ 4. GESTIONNAIRE DE PAQUETS (yum / dnf 4 / dnf5) ============
+# ======== 4. GESTIONNAIRE DE PAQUETS (yum / dnf 4 / dnf5), SERVICES, PARE-FEU ======
 # Toutes les opérations sur les paquets et les dépôts passent par ces fonctions,
 # qui masquent les différences de syntaxe entre yum (EL7, Amazon Linux 2),
 # dnf 4 (EL8 à EL10, Fedora <= 40) et dnf5 (Fedora >= 41).
@@ -323,6 +327,76 @@ sm_enable() {   # sm_enable run|try dépôt... : active des dépôts Red Hat (ab
   local mode=$1 a=() r; shift
   for r in "$@"; do a+=(--enable "$r"); done
   "$mode" subscription-manager repos "${SM_PROXY[@]}" "${a[@]}"
+}
+
+# ---- Services (systemd), pare-feu (firewalld) et SELinux ---------------------
+# Le script peut tourner sans systemd actif (chroot, %post de kickstart, conteneur) :
+# les services sont alors seulement activés (démarrage au prochain boot) et le
+# pare-feu est réglé hors ligne (firewall-offline-cmd).
+systemd_running() { [[ -d /run/systemd/system ]]; }
+
+# svc_enable UNITÉ... : active au démarrage et démarre tout de suite si systemd tourne.
+svc_enable() {
+  if (( ! DRY_RUN )) && ! command -v systemctl >/dev/null 2>&1; then
+    note "systemd absent : activer $* à la main."; return 0
+  fi
+  if (( DRY_RUN )) || systemd_running; then run systemctl enable --now "$@"
+  else run systemctl enable "$@" && SVC_DEFERRED+=("$@"); fi
+}
+# svc_start UNITÉ... : démarre des services « statiques » (lancés par udev au démarrage,
+# comme les agents QEMU et Hyper-V) : rien à activer, seulement à démarrer maintenant.
+svc_start() {
+  local u
+  if (( DRY_RUN )) || systemd_running; then for u in "$@"; do try systemctl start "$u"; done; fi
+  return 0
+}
+
+# fw_init : choisit, une seule fois, la commande du pare-feu : firewall-cmd --permanent
+# si firewalld tourne, firewall-offline-cmd s'il est installé mais arrêté, rien sinon.
+fw_init() {
+  [[ -n $FW_STATE ]] && return 0
+  if systemctl is-active -q firewalld 2>/dev/null; then
+    FW_STATE=online; FW_LIVE=1; FW_CMD=(firewall-cmd --permanent)
+    FW_ZONE=$(firewall-cmd --get-default-zone 2>/dev/null)
+  elif command -v firewall-offline-cmd >/dev/null 2>&1; then
+    FW_STATE=offline; FW_CMD=(firewall-offline-cmd)
+    FW_ZONE=$(firewall-offline-cmd --get-default-zone 2>/dev/null)
+    info "firewalld arrêté : règles écrites hors ligne, actives à son prochain démarrage."
+  else
+    FW_STATE=none
+  fi
+  FW_ZONE=${FW_ZONE:-public}
+  if [[ $FW_ZONE == FedoraWorkstation && -n $ADMIN_SOURCE ]]; then
+    note "Zone FedoraWorkstation : les ports 1025-65535 y sont déjà ouverts ; la limitation à $ADMIN_SOURCE ne vaut que pour les ports inférieurs (Cockpit) tant que cette zone reste par défaut."
+  fi
+}
+# fw_open LIBELLÉ SERVICE|PORT/PROTO : ouvre un accès dans la zone par défaut, limité à
+# ADMIN_SOURCE s'il est défini (règle riche ; l'accès large éventuel est alors retiré).
+fw_open() {
+  local label=$1 what=$2 elem add rm fam=ipv4
+  fw_init
+  if [[ $FW_STATE == none ]]; then info "Pas de pare-feu firewalld : $label n'est pas filtré."; return 0; fi
+  if [[ $what == */* ]]; then
+    elem="port port=\"${what%/*}\" protocol=\"${what#*/}\""; add=(--add-port="$what"); rm=(--remove-port="$what")
+  else
+    elem="service name=\"$what\""; add=(--add-service="$what"); rm=(--remove-service="$what")
+  fi
+  if [[ -n $ADMIN_SOURCE ]]; then
+    [[ $ADMIN_SOURCE == *:* ]] && fam=ipv6
+    try "${FW_CMD[@]}" --zone="$FW_ZONE" "${rm[@]}"
+    run "${FW_CMD[@]}" --zone="$FW_ZONE" \
+      --add-rich-rule="rule family=\"$fam\" source address=\"$ADMIN_SOURCE\" $elem accept"
+    info "$label : accessible depuis $ADMIN_SOURCE seulement (zone $FW_ZONE)."
+  else
+    run "${FW_CMD[@]}" --zone="$FW_ZONE" "${add[@]}"
+    info "$label : ouvert à toute la zone $FW_ZONE (--admin-source pour restreindre)."
+  fi
+  FW_CHANGED=1
+}
+# fw_apply : recharge firewalld si des règles permanentes viennent d'être ajoutées.
+fw_apply() {
+  if (( FW_CHANGED && FW_LIVE )); then run firewall-cmd --reload; fi
+  FW_CHANGED=0
 }
 
 # =========================== 5. RÉSEAU ET PROXY ==============================
@@ -480,6 +554,19 @@ fedora_target_label() {
     *)      echo "passer en Fedora $FEDORA_TARGET$( [[ $FEDORA_ERASE == 1 ]] && echo ' (paquets bloquants supprimés)')" ;;
   esac
 }
+# guest_label : hyperviseur détecté et outils d'intégration correspondants.
+guest_label() {
+  case $HYPERVISOR in
+    kvm|qemu|bochs) echo "KVM / QEMU, Proxmox, oVirt, OpenStack, Nutanix (qemu-guest-agent)" ;;
+    vmware)    echo "VMware (open-vm-tools)" ;;
+    microsoft) echo "Hyper-V / Azure (hyperv-daemons)" ;;
+    oracle)    echo "VirtualBox (additions invité)" ;;
+    xen)       echo "Xen / XCP-ng / Citrix (xe-guest-utilities)" ;;
+    parallels) echo "Parallels (Parallels Tools, depuis le logiciel)" ;;
+    amazon|google) echo "cloud $HYPERVISOR (agents fournis par l'image du fournisseur)" ;;
+    *)         echo "${HYPERVISOR:-inconnu} (aucun outil connu)" ;;
+  esac
+}
 reboot_label() { case $1 in ask) echo "demander à la fin" ;; yes) echo "automatique (1 min)" ;; *) echo "non" ;; esac; }
 # repo_summary : dépôts qui seront configurés (récapitulatif).
 repo_summary() {
@@ -517,6 +604,8 @@ Proxy
 Système
       --profile P          desktop | server | auto (auto = selon graphical.target)
       --firmware MODE      no | check | apply   (défaut : no)
+      --guest-tools MODE   auto | no : outils d'intégration de l'hyperviseur détecté (KVM,
+                           VMware, Hyper-V, VirtualBox, Xen) ; défaut auto, --no-guest-tools
       --fedora-upgrade V   Fedora : « next » (N+1), un numéro (N+1 ou N+2), ou 0 = aucune
       --fedora-upgrade-allowerasing   Autorise la suppression des paquets qui bloquent
       --auto-security      Correctifs de sécurité automatiques (dnf-automatic / yum-cron)
@@ -525,7 +614,8 @@ Dépôts et logiciels
       --extra-repos        Dépôts étendus (EL : HA, temps réel, SAP, SCL, centosplus... ;
                            Fedora : dépôts tiers Fedora - Chrome, Steam, NVIDIA)
       --no-remi  --no-microsoft  --no-multimedia  --no-flatpak  --no-cockpit
-      --cockpit-source CIDR  Cockpit (port 9090) accessible depuis ce réseau seulement
+      --admin-source CIDR  Consoles web (Cockpit 9090, Netdata 19999, Grafana 3000)
+                           accessibles depuis ce réseau seulement (--cockpit-source : alias)
       --apps LISTE         Applications complémentaires, séparées par des virgules
                            (ignorées si non applicables à la machine) :
 $(printf '%s\n' "${APP_KEYS[@]}" | paste -sd' ' | fold -s -w 52 | sed 's/^/                             /')
@@ -588,7 +678,9 @@ parse_args() {
       --modules)         need_arg "$@"; MODULES=${2// /}; shift ;;
       --packages)        need_arg "$@"; USER_PKGS=${2// /}; shift ;;
       --versionlock)     need_arg "$@"; LOCK_PKGS=${2// /}; shift ;;
-      --cockpit-source)  need_arg "$@"; COCKPIT_SOURCE=$2; shift ;;
+      --admin-source|--cockpit-source) need_arg "$@"; ADMIN_SOURCE=$2; shift ;;
+      --guest-tools)     need_arg "$@"; GUEST_TOOLS=$2; shift ;;
+      --no-guest-tools)  GUEST_TOOLS=no ;;
       -h|--help)         usage; exit 0 ;;
       *)                 usage >&2; die "Option inconnue : $1" ;;
     esac
@@ -596,8 +688,9 @@ parse_args() {
   done
   case $PROFILE in "$U"|auto|desktop|server) ;; *) die "Profil invalide : $PROFILE" ;; esac
   case $FIRMWARE in "$U"|no|check|apply) ;; *) die "Mode firmware invalide : $FIRMWARE (no, check ou apply)" ;; esac
+  case $GUEST_TOOLS in "$U"|auto|no) ;; *) die "Outils invité : auto ou no (reçu : $GUEST_TOOLS)" ;; esac
   if ! is_unset PROXY_URL && [[ -n $PROXY_URL ]]; then valid_proxy "$PROXY_URL" >/dev/null || die "Proxy invalide : $PROXY_URL"; fi
-  if ! is_unset COCKPIT_SOURCE; then valid_cidr "$COCKPIT_SOURCE" >/dev/null || die "Réseau invalide : $COCKPIT_SOURCE"; fi
+  if ! is_unset ADMIN_SOURCE; then valid_cidr "$ADMIN_SOURCE" >/dev/null || die "Réseau invalide : $ADMIN_SOURCE"; fi
   if ! is_unset PAC_URL; then valid_url "$PAC_URL" >/dev/null || die "URL PAC invalide : $PAC_URL"; fi
   if ! is_unset NO_PROXY_LIST; then valid_noproxy "$NO_PROXY_LIST" >/dev/null || die "Liste no_proxy invalide : $NO_PROXY_LIST"; fi
   case $FEDORA_TARGET in "$U"|0|no|next) ;; *[!0-9]*|"") die "Version Fedora invalide : $FEDORA_TARGET (next ou numéro)" ;; esac
@@ -632,7 +725,8 @@ osr_get() {
 }
 
 # Renseigne FAMILY (rhel, ol, centos, clone, amzn, fedora), EL ou FEDORA_VER, REL,
-# ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE et IS_VM, ou arrête le script
+# ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE, IS_VM, HYPERVISOR et
+# IS_CONTAINER, ou arrête le script
 # sur un système non pris en charge. Les macros rpm (%rhel, %fedora) priment sur
 # os-release pour reconnaître les dérivés.
 detect_system() {
@@ -713,7 +807,35 @@ detect_system() {
   DETECTED_PROFILE=server
   [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && DETECTED_PROFILE=desktop
   [[ $PROFILE == auto ]] && PROFILE=$DETECTED_PROFILE
-  systemd-detect-virt -q 2>/dev/null && IS_VM=1
+  detect_virt
+  return 0
+}
+
+# detect_virt : HYPERVISOR (kvm, vmware, microsoft, oracle, xen, parallels, amazon,
+# google...) et IS_VM, IS_CONTAINER. systemd-detect-virt d'abord, sinon fabricant et
+# modèle DMI (conteneurs, chroot). Un conteneur hérite du matériel de son hôte : il est
+# repéré à part pour ne pas y installer d'outils invité ni de firmware.
+detect_virt() {
+  local v="" dmi=""
+  v=$(systemd-detect-virt --vm 2>/dev/null); [[ $v == none ]] && v=""
+  if [[ -z $v && -r $SYSFS_DMI/sys_vendor ]]; then
+    dmi="$(<"$SYSFS_DMI/sys_vendor") $(cat "$SYSFS_DMI/product_name" 2>/dev/null)"
+    case $dmi in
+      *QEMU*|*KVM*|*"Red Hat"*|*oVirt*|*Nutanix*|*OpenStack*) v=kvm ;;
+      *VMware*)                         v=vmware ;;
+      *Microsoft*"Virtual Machine"*)    v=microsoft ;;
+      *innotek*|*VirtualBox*)           v=oracle ;;
+      *Xen*)                            v=xen ;;
+      *Parallels*)                      v=parallels ;;
+      *"Amazon EC2"*)                   v=amazon ;;
+      *Google*)                         v=google ;;
+    esac
+  fi
+  HYPERVISOR=$v; [[ -n $v ]] && IS_VM=1
+  if systemd-detect-virt -q --container 2>/dev/null || [[ -e /run/.containerenv || -e /.dockerenv ]]; then
+    IS_CONTAINER=1
+    note "Conteneur détecté : services activés sans démarrage ; firmware et outils invité ignorés."
+  fi
   return 0
 }
 
@@ -794,7 +916,7 @@ wizard_proxy() {
 # Étape 3a : mises à jour firmware (question omise en machine virtuelle).
 wizard_firmware() {
   if ! is_unset FIRMWARE; then echo "  Fixé par option : $(fw_label "$FIRMWARE")"; return; fi
-  if (( IS_VM )); then echo "  Machine virtuelle : pas de firmware à mettre à jour."; FIRMWARE=no; return; fi
+  if (( IS_VM || IS_CONTAINER )); then echo "  Machine virtuelle ou conteneur : pas de firmware à mettre à jour."; FIRMWARE=no; return; fi
   echo "  fwupd met à jour BIOS/UEFI, SSD, stations d'accueil... depuis le service LVFS."
   ask_menu FIRMWARE "Mises à jour firmware :" 1 \
     "no|Ne rien faire" \
@@ -802,7 +924,17 @@ wizard_firmware() {
     "apply|Appliquer les mises à jour (redémarrage probable)"
 }
 
-# Étape 3b (Fedora uniquement) : version cible parmi N+1 / N+2 réellement publiées.
+# Étape 3b (machine virtuelle) : outils d'intégration de l'hyperviseur détecté.
+wizard_guest() {
+  (( IS_VM && ! IS_CONTAINER )) || return 0
+  if ! is_unset GUEST_TOOLS; then echo "  Outils invité fixés par option : $GUEST_TOOLS"; return; fi
+  local yes
+  echo "  Machine virtuelle : $(guest_label)."
+  ask_yn yes "Installer et activer ces outils d'intégration (arrêt propre, IP, horloge, presse-papiers) ?" o
+  if (( yes )); then GUEST_TOOLS=auto; else GUEST_TOOLS=no; fi
+}
+
+# Étape 3c (Fedora uniquement) : version cible parmi N+1 / N+2 réellement publiées.
 wizard_fedora_upgrade() {
   [[ $FAMILY == fedora ]] || return 0
   if ! is_unset FEDORA_TARGET; then echo "  Version Fedora fixée par option : $(fedora_target_label)"; return; fi
@@ -864,6 +996,9 @@ wizard_apps() {
     for k in "${APP_KEYS[@]}"; do app_ok "$k" && items+=("$k|$(app_label "$k")$(app_hint "$k")"); done
     if (( ${#items[@]} )); then pick_multi APPS "Applications et dépôts complémentaires" "${items[@]}"
     else echo "  Aucune application proposée pour ce système."; APPS=""; fi
+  fi
+  if { has_app netdata || has_app grafana; } && is_unset ADMIN_SOURCE; then
+    ask_text ADMIN_SOURCE "Réseau autorisé pour les consoles web Netdata / Grafana / Cockpit (CIDR, vide = toute la zone)" "" valid_cidr
   fi
   [[ $PROFILE == desktop && $ENABLE_FLATPAK != 0 ]] || return 0
   if ! is_unset FLATPAKS; then echo "  Flatpak fixés par option : ${FLATPAKS:-aucun}"; return; fi
@@ -939,8 +1074,8 @@ wizard_options() {
   [[ $FAMILY == fedora ]] && xlabel="Dépôts tiers proposés par Fedora (Chrome, Steam, NVIDIA) ?"
   is_unset EXTRA_REPOS    && ask_yn EXTRA_REPOS "$xlabel" n
   is_unset ENABLE_COCKPIT && ask_yn ENABLE_COCKPIT "Cockpit (administration web, port 9090) ?" o
-  if [[ $ENABLE_COCKPIT == 1 ]] && is_unset COCKPIT_SOURCE; then
-    ask_text COCKPIT_SOURCE "Réseau autorisé pour Cockpit (CIDR, vide = toute la zone)" "" valid_cidr
+  if [[ $ENABLE_COCKPIT == 1 ]] && is_unset ADMIN_SOURCE; then
+    ask_text ADMIN_SOURCE "Réseau autorisé pour Cockpit et les consoles web (CIDR, vide = toute la zone)" "" valid_cidr
   fi
   is_unset AUTO_SECURITY && ask_yn AUTO_SECURITY "Appliquer automatiquement les correctifs de sécurité ($AUTOSEC_PKG) ?" n
   if is_unset REBOOT; then
@@ -964,8 +1099,8 @@ auto_proxy() {
 }
 
 # apply_defaults : valeur par défaut pour chaque réglage encore non choisi, puis
-# dépendances entre réglages (PHP -> Remi, applications Flatpak -> Flatpak, VM ->
-# pas de firmware, contrôle de la version Fedora cible).
+# dépendances entre réglages (PHP -> Remi, applications Flatpak -> Flatpak, VM ou
+# conteneur -> pas de firmware, outils invité seulement en VM, version Fedora cible).
 apply_defaults() {
   is_unset PROXY_USER && PROXY_USER=""
   is_unset PROXY_URL && auto_proxy
@@ -979,7 +1114,9 @@ apply_defaults() {
   is_unset PROFILE && PROFILE=$DETECTED_PROFILE
   is_unset PAC_URL && PAC_URL=""
   is_unset FIRMWARE && FIRMWARE=no
-  if (( IS_VM )) && [[ $FIRMWARE != no ]]; then note "Machine virtuelle : firmware ignoré."; FIRMWARE=no; fi
+  if (( IS_VM || IS_CONTAINER )) && [[ $FIRMWARE != no ]]; then note "Machine virtuelle ou conteneur : firmware ignoré."; FIRMWARE=no; fi
+  is_unset GUEST_TOOLS && GUEST_TOOLS=auto
+  (( IS_VM && ! IS_CONTAINER )) || GUEST_TOOLS=no                 # rien à intégrer
   local d=0; [[ $PROFILE == desktop ]] && d=1
   is_unset ENABLE_MULTIMEDIA && ENABLE_MULTIMEDIA=$d
   is_unset ENABLE_FLATPAK    && ENABLE_FLATPAK=$d
@@ -987,7 +1124,7 @@ apply_defaults() {
   is_unset ENABLE_REMI       && ENABLE_REMI=1
   is_unset ENABLE_MICROSOFT  && ENABLE_MICROSOFT=1
   is_unset ENABLE_COCKPIT    && ENABLE_COCKPIT=1
-  is_unset COCKPIT_SOURCE    && COCKPIT_SOURCE=""
+  is_unset ADMIN_SOURCE    && ADMIN_SOURCE=""
   is_unset AUTO_SECURITY     && AUTO_SECURITY=0
   is_unset APPS              && APPS=""
   local v
@@ -1021,7 +1158,7 @@ recap() {
   # suite UTF-8 des accents sont retirés avant de compter les caractères)
   row() { local w; w=$(printf %s "$1" | LC_ALL=C tr -d '\200-\277' | wc -c)
           printf '  %s%*s %s\n' "$1" $(( 24 - w )) "" "$2"; }
-  row "Système" "$OS_NAME ($REL, $ARCH, $PM)$( (( IS_VM )) && echo ', VM')"
+  row "Système" "$OS_NAME ($REL, $ARCH, $PM)$( (( IS_VM )) && echo ", VM ${HYPERVISOR}")$( (( IS_CONTAINER )) && echo ', conteneur')"
   row "Profil" "$(profile_label "$PROFILE")"
   row "Proxy" "${PROXY_URL:-aucun}${PROXY_USER:+ (identifiant : $PROXY_USER)}${PROXY_SRC:+ [$PROXY_SRC]}"
   if [[ -n $PROXY_URL ]]; then
@@ -1031,11 +1168,13 @@ recap() {
   fi
   row "Proxy PAC (graphique)" "${PAC_URL:-inchangé}"
   row "Firmware" "$(fw_label "$FIRMWARE")"
+  (( IS_VM && ! IS_CONTAINER )) && row "Outils invité" "$( [[ $GUEST_TOOLS == auto ]] && guest_label || echo non)"
   row "Dépôts" "$(repo_summary)"
   [[ $PROFILE == desktop ]] && row "Codecs | Flatpak" "$(yn "$ENABLE_MULTIMEDIA") | $(yn "$ENABLE_FLATPAK")"
-  c=$(yn "$ENABLE_COCKPIT")
-  [[ $ENABLE_COCKPIT == 1 ]] && c+=", accès : ${COCKPIT_SOURCE:-toute la zone}"
-  row "Cockpit" "$c"
+  row "Cockpit" "$(yn "$ENABLE_COCKPIT")"
+  if [[ $ENABLE_COCKPIT == 1 ]] || has_app netdata || has_app grafana; then
+    row "Consoles web : accès" "${ADMIN_SOURCE:-toute la zone du pare-feu}"
+  fi
   [[ $FAMILY == fedora ]] && row "Version Fedora" "$(fedora_target_label)"
   row "Applications" "${APPS:-aucune}"
   [[ -n $FLATPAKS ]] && row "Flatpak (Flathub)" "$FLATPAKS"
@@ -1063,7 +1202,7 @@ wizard() {
     echo "  Fixé par option : $(profile_label "$PROFILE")"
   fi
   title "2/6 Proxy";          wizard_proxy
-  title "3/6 Firmware et version du système"; wizard_firmware; wizard_fedora_upgrade
+  title "3/6 Firmware, virtualisation et version du système"; wizard_firmware; wizard_guest; wizard_fedora_upgrade
   title "4/6 Applications";   wizard_apps
   title "5/6 Groupes de paquets et versions"; wizard_groups; wizard_versions
   title "6/6 Autres options"; wizard_options
@@ -1103,7 +1242,8 @@ app_label() {
     vlc)       echo "VLC (lecteur multimédia, RPM Fusion)" ;;
     keepassxc) echo "KeePassXC (gestionnaire de mots de passe)" ;;
     podman)    echo "Outils conteneurs Podman (buildah, skopeo, podman-compose)" ;;
-    grafana)   echo "Grafana (dépôt officiel + serveur)" ;;
+    grafana)   echo "Grafana (dépôt officiel + serveur, port 3000)" ;;
+    netdata)   echo "Netdata (supervision temps réel, dépôt officiel, port 19999)" ;;
     reseau)    echo "Outils réseau (nmap, wireshark, mtr, iperf3...)" ;;
     vscode)    echo "Visual Studio Code" ;;
     intune)    echo "Microsoft Intune : application d'inscription du poste (+ Edge)" ;;
@@ -1131,6 +1271,7 @@ app_ok() {
     office|remmina|vlc|keepassxc) (( desk )) ;;
     podman)      [[ $FAMILY != amzn ]] && (( recent )) ;;
     grafana)     (( recent && x64arm )) ;;
+    netdata)     [[ $FAMILY != amzn ]] && (( recent && x64arm )) ;;
     reseau)      return 0 ;;
     vscode)      (( recent && x64arm && desk )) ;;
     intune)      [[ $FAMILY == rhel ]] && (( (EL == 9 || EL == 10) && x64 && desk )) ;;
@@ -1148,6 +1289,7 @@ app_hint() {
     nvidia)   echo " - carte NVIDIA détectée" ;;
     intune)   echo " - RHEL 9/10, session GNOME" ;;
     fail2ban) [[ $PROFILE == server ]] && echo " - conseillé sur un serveur exposé" ;;
+    netdata|grafana) echo " - console web ouverte au pare-feu" ;;
   esac
 }
 # add_repo ID FICHIER CONTENU : crée le dépôt s'il n'existe pas ; s'il existe déjà sous
@@ -1244,7 +1386,7 @@ app_docker() {
   [[ $FAMILY == centos || $FAMILY == clone ]] && d=centos
   pm_addrepo "https://download.docker.com/linux/$d/docker-ce.repo" docker-ce.repo
   if run "${PMC[@]}" install --allowerasing docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
-    run systemctl enable --now docker
+    svc_enable docker
     note "Docker : ajouter les comptes autorisés au groupe docker (usermod -aG docker <compte>) ; ce groupe donne l'équivalent d'un accès root."
   fi
 }
@@ -1272,7 +1414,7 @@ app_admin() {
   local p=(bash-completion vim-enhanced tmux htop git rsync wget unzip lsof tcpdump bind-utils traceroute chrony)
   if (( EL == 7 )); then p+=(policycoreutils-python); else p+=(policycoreutils-python-utils); fi
   pkg_install "${p[@]}"
-  if (( DRY_RUN )) || installed chrony; then run systemctl enable --now chronyd; fi
+  if (( DRY_RUN )) || installed chrony; then svc_enable chronyd; fi
 }
 app_brave() {
   installed brave-browser && { info "Déjà présent : Brave"; return 0; }
@@ -1283,7 +1425,7 @@ app_brave() {
 app_office() {
   pkg_install libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-langpack-fr thunderbird
   if (( ! DRY_RUN )) && ! installed libreoffice-writer; then     # ex. EL10 : LibreOffice n'est plus en RPM
-    if command -v flatpak >/dev/null 2>&1; then
+    if [[ $ENABLE_FLATPAK == 1 ]] && command -v flatpak >/dev/null 2>&1; then
       info "LibreOffice indisponible en RPM : la version Flatpak sera installée."
       FLATPAKS+="${FLATPAKS:+,}org.libreoffice.LibreOffice"; ENABLE_FLATPAK=1
     else
@@ -1310,7 +1452,31 @@ gpgcheck=1
 gpgkey=https://rpm.grafana.com/gpg.key
 sslverify=1
 sslcacert=/etc/pki/tls/certs/ca-bundle.crt"
-  pkg_install grafana && note "Grafana : démarrer avec systemctl enable --now grafana-server (port 3000, à ouvrir au pare-feu si besoin)."
+  if pkg_install grafana; then
+    svc_enable grafana-server
+    fw_open "Grafana (port 3000)" 3000/tcp
+    note "Grafana : http://<adresse>:3000, compte admin / admin à changer dès la première connexion."
+  fi
+}
+# Netdata : dépôt officiel de Netdata (les paquets de Fedora et d'EPEL ne sont plus
+# suivis) ; service, port 19999 ouvert au pare-feu (tableau de bord sans authentification).
+app_netdata() {
+  local d=el v=$EL
+  [[ $FAMILY == ol ]] && d=ol
+  [[ $FAMILY == fedora ]] && { d=fedora; v=$FEDORA_VER; }
+  add_repo netdata netdata.repo "[netdata]
+name=Netdata (stable)
+baseurl=https://repository.netdata.cloud/repos/stable/$d/$v/\$basearch/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://repository.netdata.cloud/netdatabot.gpg.key"
+  if pkg_install netdata; then
+    svc_enable netdata
+    fw_open "Netdata (port 19999)" 19999/tcp
+    if [[ -n $ADMIN_SOURCE ]]; then note "Netdata : http://<adresse>:19999 (sans authentification), réservé à $ADMIN_SOURCE."
+    else note "Netdata : http://<adresse>:19999, sans authentification : limiter l'accès au réseau d'administration (--admin-source)."; fi
+  fi
 }
 # Outils réseau ; Wireshark : interface graphique sur un poste, ligne de commande
 # (tshark) sur un serveur. Noms des paquets différents sur EL7.
@@ -1329,7 +1495,7 @@ app_fail2ban() {
     [[ -f /etc/fail2ban/jail.d/configel-sshd.local ]] || write_file /etc/fail2ban/jail.d/configel-sshd.local "# Généré par ConfigEL.sh
 [sshd]
 enabled = true" 644
-    run systemctl enable --now fail2ban
+    svc_enable fail2ban
   fi
 }
 
@@ -1857,12 +2023,68 @@ do_apps() {
       info "$(app_label "$k") : non applicable ici ($REL, $ARCH, $(profile_label "$PROFILE")), ignoré."
     fi
   done
+  fw_apply
+}
+
+# do_guest_tools : outils d'intégration de l'hyperviseur (arrêt propre et sauvegardes
+# cohérentes, adresse IP et état remontés à la console, horloge, presse-papiers).
+# Agents QEMU et Hyper-V : services « statiques », lancés par udev quand l'hyperviseur
+# expose le canal (Proxmox : option « QEMU Guest Agent » de la VM).
+do_guest_tools() {
+  [[ $GUEST_TOOLS == auto ]] || return 0
+  step "Outils d'intégration : $(guest_label)"
+  local desk=0 p=() svc=() start=()
+  [[ $PROFILE == desktop ]] && desk=1
+  case $HYPERVISOR in
+    kvm|qemu|bochs)
+      p=(qemu-guest-agent); start=(qemu-guest-agent)
+      (( desk )) && p+=(spice-vdagent) ;;
+    vmware)
+      p=(open-vm-tools); svc=(vmtoolsd)
+      (( desk )) && p+=(open-vm-tools-desktop) ;;
+    microsoft)
+      p=(hyperv-daemons); start=(hypervkvpd hypervvssd) ;;
+    xen)
+      p=(xe-guest-utilities-latest); svc=(xe-linux-distribution) ;;       # EPEL sur EL
+    oracle)
+      if [[ $FAMILY == fedora ]]; then
+        p=(virtualbox-guest-additions); svc=(vboxservice)
+      else                                  # EL : pas de paquet maintenu, CD des additions
+        p=(gcc make perl bzip2 tar elfutils-libelf-devel "kernel-devel-$(uname -r)")
+        (( EL >= 8 )) && p+=(dkms)
+        note "VirtualBox : prérequis installés ; insérer le CD des additions (menu Périphériques), puis lancer en root VBoxLinuxAdditions.run depuis ce CD."
+      fi ;;
+    parallels)
+      note "Parallels : installer Parallels Tools depuis le menu Actions de Parallels Desktop (aucun paquet de distribution)."; return 0 ;;
+    amazon|google)
+      info "Cloud $HYPERVISOR : les agents sont fournis par l'image du fournisseur, rien à ajouter."; return 0 ;;
+    *)
+      info "Hyperviseur « ${HYPERVISOR:-inconnu} » : aucun outil d'intégration connu."; return 0 ;;
+  esac
+  pkg_install "${p[@]}"                     # un paquet facultatif absent n'empêche pas la suite
+  if (( DRY_RUN )) || installed "${p[0]}"; then
+    (( ${#svc[@]} ))   && svc_enable "${svc[@]}"
+    (( ${#start[@]} )) && svc_start "${start[@]}"
+  fi
+  return 0
 }
 
 # do_checks : contrôles de base (SELinux, pare-feu, heure), signalés dans le bilan,
-# sans rien modifier.
+# sans rien modifier. SELinux : les refus (AVC) apparus pendant l'exécution sont
+# comptés dans le journal d'audit, à partir de sa taille au démarrage (AUDIT_START).
 do_checks() {
-  local s
+  local s n progs
+  if (( ${#SVC_DEFERRED[@]} )); then
+    note "systemd inactif (chroot, kickstart, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
+  fi
+  if [[ -n $AUDIT_START && -r /var/log/audit/audit.log ]]; then
+    s=$(tail -c +"$((AUDIT_START + 1))" /var/log/audit/audit.log 2>/dev/null | grep 'type=AVC')
+    if [[ -n $s ]]; then
+      n=$(grep -c . <<<"$s")
+      progs=$(grep -o 'comm="[^"]*"' <<<"$s" | sort -u | sed 's/comm=//; s/"//g' | paste -sd' ')
+      warn "SELinux a bloqué $n action(s) pendant l'exécution (programmes : ${progs:-?}). Diagnostic : ausearch -m AVC -ts today | audit2why"
+    fi
+  fi
   if command -v getenforce >/dev/null 2>&1; then
     s=$(getenforce 2>/dev/null)
     [[ $s == Enforcing ]] || note "SELinux est en mode « ${s:-inconnu} » : le mode Enforcing est recommandé."
@@ -1917,29 +2139,14 @@ do_firmware() {
   esac
 }
 
-# do_cockpit : active Cockpit et l'ouvre au pare-feu (zone entière ou sous-réseau).
+# do_cockpit : active Cockpit et l'ouvre au pare-feu (zone entière ou ADMIN_SOURCE).
 do_cockpit() {
   (( ENABLE_COCKPIT )) || return 0
   step "Cockpit"
   if (( ! DRY_RUN )) && ! installed cockpit; then note "Cockpit indisponible sur $REL : étape ignorée."; return 0; fi
-  run systemctl enable --now cockpit.socket
-  if ! systemctl is-active -q firewalld 2>/dev/null; then info "firewalld inactif : aucune règle ajoutée."; return 0; fi
-  local zone fam=ipv4
-  zone=$(firewall-cmd --get-default-zone 2>/dev/null || echo public)
-  if [[ $zone == FedoraWorkstation && -n $COCKPIT_SOURCE ]]; then
-    note "Zone FedoraWorkstation : les ports 1025-65535 y sont déjà ouverts, la restriction de Cockpit est sans effet tant que cette zone reste par défaut."
-  fi
-  if [[ -n $COCKPIT_SOURCE ]]; then
-    [[ $COCKPIT_SOURCE == *:* ]] && fam=ipv6
-    run firewall-cmd --permanent --zone="$zone" --remove-service=cockpit
-    run firewall-cmd --permanent --zone="$zone" \
-      --add-rich-rule="rule family=$fam source address=$COCKPIT_SOURCE service name=cockpit accept"
-    [[ $zone == FedoraWorkstation ]] || info "Cockpit accessible uniquement depuis $COCKPIT_SOURCE (zone $zone)."
-  else
-    run firewall-cmd --permanent --zone="$zone" --add-service=cockpit
-    info "Cockpit ouvert à toute la zone $zone (--cockpit-source pour restreindre)."
-  fi
-  run firewall-cmd --reload
+  svc_enable cockpit.socket
+  fw_open "Cockpit (port 9090)" cockpit
+  fw_apply
 }
 
 # do_autosec : correctifs de sécurité automatiques (dnf-automatic, dnf5 ou yum-cron).
@@ -1954,7 +2161,7 @@ do_autosec() {
     ini_set /etc/dnf/automatic.conf commands upgrade_type security
     ini_set /etc/dnf/automatic.conf commands apply_updates yes
   fi
-  run systemctl enable --now "$AUTOSEC_UNIT"
+  svc_enable "$AUTOSEC_UNIT"
   if [[ -n $PROXY_URL && -n $PROXY_USER ]]; then
     warn "$AUTOSEC_PKG ne connaîtra pas le proxy (identifiant) : renseigner proxy, proxy_username et proxy_password dans la configuration de dnf/yum."
   elif [[ -n $PROXY_URL ]] && (( ! PERSIST_PROXY )); then
@@ -2092,6 +2299,7 @@ if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIV
 if (( INTERACTIVE )); then wizard; else apply_defaults; fi
 start_log
 STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
+(( DRY_RUN )) || AUDIT_START=$(stat -c %s /var/log/audit/audit.log 2>/dev/null)   # repère des refus SELinux
 (( INTERACTIVE )) || { step "Récapitulatif"; recap; }
 
 do_proxy
@@ -2102,6 +2310,7 @@ do_epel
 do_thirdparty
 do_upgrade
 do_packages
+do_guest_tools
 do_groups
 do_multimedia_fedora
 do_apps

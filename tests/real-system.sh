@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  tests/real-system.sh - ConfigEL.sh en simulation sur un VRAI système
+#  tests/real-system.sh - ConfigEL.sh sur un VRAI système (conteneur jetable)
 # -----------------------------------------------------------------------------
-#  Lancé par le workflow « Systèmes réels » dans un conteneur officiel (Rocky,
+#  Lancé par les workflows « Systèmes réels » dans un conteneur officiel (Rocky,
 #  Alma, Fedora...), en root. Contrairement à run-tests.sh, rien n'est simulé
 #  autour du script : vrai /etc/os-release, vrais rpm et dnf / dnf5, vrais
-#  fichiers de dépôts et vraies métadonnées téléchargées sur Internet. Seul le
-#  script est en simulation (-n) : il n'installe rien et ne modifie rien.
+#  fichiers de dépôts et vraies métadonnées téléchargées sur Internet.
+#    - mode simulation   : le script tourne avec -n, il n'installe rien ;
+#    - mode installation : le script installe VRAIMENT dépôts et paquets (à ne
+#      lancer que dans un conteneur jetable) ; le résumé liste les paquets
+#      introuvables et les étapes en échec.
 #
-#  Utilisation : real-system.sh ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+#  Utilisation : real-system.sh MODE ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+#    MODE         simulation | installation ;
 #    ATTENDU      libellé du système attendu dans le récapitulatif (ex. « EL9 »,
 #                 « Fedora 45 ») ;
 #    GESTIONNAIRE outil attendu : dnf ou dnf5 ;
@@ -19,24 +23,36 @@
 # =============================================================================
 set -o pipefail
 
-EXPECT=$1 PM=$2 OUT=$3; shift 3
+MODE=$1 EXPECT=$2 PM=$3 OUT=$4; shift 4
+case $MODE in simulation|installation) ;; *) echo "Mode inconnu : $MODE (simulation ou installation)"; exit 1 ;; esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 SCRIPT="$HERE/../ConfigEL.sh"
 LOG="$OUT/configel.log" SUMMARY="$OUT/summary.md"
 mkdir -p "$OUT"
 
-# Même jeu d'options que le banc de test : toutes les applications et versions,
-# pour interroger un maximum de vrais dépôts. Pas de firmware (sans objet en conteneur).
+# Simulation : toutes les applications et versions, pour interroger un maximum de
+# vrais dépôts. Pas de firmware (sans objet en conteneur).
 # shellcheck disable=SC2054  # virgules voulues : ce sont des listes passées au script
-FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,gh,elrepo,admin,reseau,fail2ban
+FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban
       --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 17,21 --python 3.12
       --kernel lt --kernels 3 --packages nginx,git --versionlock nginx --firmware no
       --extra-repos --auto-security --flatpaks com.slack.Slack --profile desktop --no-reboot)
+# Installation réelle : mêmes choix, sauf ce qui n'a pas de sens dans un conteneur
+# (noyau ELRepo, Flatpak, pilote NVIDIA, Intune réservé à RHEL inscrite).
+# shellcheck disable=SC2054
+REAL=(--apps chrome,edge,brave,vscode,office,remmina,vlc,keepassxc,podman,docker,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban
+      --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 21 --python 3.12
+      --kernels 3 --packages nginx,git --versionlock nginx --firmware no
+      --auto-security --no-flatpak --profile desktop --no-reboot)
 
 # shellcheck source=/dev/null  # fichier du système testé
 . /etc/os-release
 echo "Système : $PRETTY_NAME"
-bash "$SCRIPT" -n --yes "${FULL[@]}" "$@" >"$LOG" 2>&1 </dev/null
+if [[ $MODE == simulation ]]; then
+  bash "$SCRIPT" -n --yes "${FULL[@]}" "$@" >"$LOG" 2>&1 </dev/null
+else
+  bash "$SCRIPT" --yes "${REAL[@]}" "$@" >"$LOG" 2>&1 </dev/null
+fi
 rc=$?
 
 # ---- Contrôles ---------------------------------------------------------------
@@ -60,7 +76,7 @@ done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
 
 # ---- Résumé pour la page du workflow -----------------------------------------
 {
-  if (( ${#fail[@]} )); then echo "### ❌ $PRETTY_NAME"; else echo "### ✅ $PRETTY_NAME"; fi
+  if (( ${#fail[@]} )); then echo "### ❌ $PRETTY_NAME ($MODE)"; else echo "### ✅ $PRETTY_NAME ($MODE)"; fi
   echo
   echo "- Détecté : \`${sys:-?}\` – code retour $rc"
   for f in "${fail[@]}"; do echo "- **Échec : $f**"; done
@@ -71,7 +87,8 @@ done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
     echo; echo "**$1**"; echo
     while IFS= read -r l; do echo "- $l"; done <<<"$found"
   }
-  lines "Avertissements" '\[AVERT\]'
+  lines "Avertissements (étapes en échec)" '\[AVERT\]'
+  lines "Paquets introuvables dans les dépôts" 'Indisponibles pour' 'Indisponibles pour [^:]* : '
   lines "Dépôts demandés mais absents de ce système" 'Dépôts inexistants ici' 'Dépôts inexistants ici (ignorés) : '
   lines "Remarques" 'Remarque :' 'Remarque : '
   # Dépôts définis dans l'image : utile pour corriger les identifiants demandés

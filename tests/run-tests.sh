@@ -51,14 +51,26 @@ check() {
   (( VERBOSE )) && printf '         %s\n' "$log"
 }
 
+# expect NOM MOTIF [absent] : le journal du cas NOM contient (ou ne contient pas) MOTIF
+expect() {
+  local name=$1 re=$2 neg=${3:-} log="$WORK/$1.log"
+  if grep -qE -- "$re" "$log"; then
+    [[ -z $neg ]] && { PASS=$((PASS + 1)); printf '  OK     %-14s contient « %s »\n' "$name" "$re"; return; }
+    FAIL=$((FAIL + 1)); printf '  ÉCHEC  %-14s ne devrait pas contenir « %s »\n' "$name" "$re"
+  else
+    [[ -n $neg ]] && { PASS=$((PASS + 1)); printf '  OK     %-14s sans « %s »\n' "$name" "$re"; return; }
+    FAIL=$((FAIL + 1)); printf '  ÉCHEC  %-14s devrait contenir « %s »\n' "$name" "$re"
+  fi
+}
+
 # run NOM RC_ATTENDU FICHIER_OS_RELEASE [VAR=valeur...] -- options du script
 run() {
   local name=$1 want=$2 osr=$3; shift 3
   local envs=(); while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
   local log="$WORK/$name.log"
   env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
-      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" OSTREE_FLAG="$WORK/absent" \
-      CURL_DIRECT=ok "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$log" 2>&1 </dev/null
+      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" \
+      OSTREE_FLAG="$WORK/absent" CURL_DIRECT=ok "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$log" 2>&1 </dev/null
   check "$name" "$want" $? "$log"
 }
 
@@ -103,6 +115,39 @@ if grep -q 'Exemple-2026' "$WORK/proxy-id.log"; then
 else
   PASS=$((PASS + 1)); echo "  OK     masquage     mot de passe absent de la sortie"
 fi
+
+echo "== Virtualisation : outils d'intégration"
+run vm-kvm      0 rocky8   RPM_RHEL=8 VIRT=kvm TARGET=multi-user.target -- --no-apps
+expect vm-kvm 'install .*qemu-guest-agent'
+expect vm-kvm 'systemctl start qemu-guest-agent'
+run vm-vmware   0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 VIRT=vmware -- --no-apps
+expect vm-vmware 'install .*open-vm-tools open-vm-tools-desktop'
+expect vm-vmware 'systemctl enable --now vmtoolsd'
+run vm-hyperv   0 rhel9    RPM_RHEL=9 VIRT=microsoft -- --no-apps
+expect vm-hyperv 'install .*hyperv-daemons'
+expect vm-hyperv 'systemctl start hypervkvpd'
+run vm-vbox-el  0 alma9    RPM_RHEL=9 VIRT=oracle -- --no-apps
+expect vm-vbox-el 'VBoxLinuxAdditions'
+run vm-vbox-fc  0 fedora44 PATH="$DNF5_PATH" RPM_FEDORA=44 VIRT=oracle -- --no-apps
+expect vm-vbox-fc 'enable --now vboxservice'
+run vm-xen      0 ol9      RPM_RHEL=9 VIRT=xen -- --no-apps
+expect vm-xen 'enable --now xe-linux-distribution'
+run vm-parallels 0 rhel10  RPM_RHEL=10 VIRT=parallels -- --no-apps
+expect vm-parallels 'Parallels Tools'
+run vm-refus    0 rocky8   RPM_RHEL=8 VIRT=kvm -- --no-apps --no-guest-tools
+expect vm-refus 'qemu-guest-agent' absent
+run conteneur   0 alma9    RPM_RHEL=9 VIRT=kvm CONTAINER=1 -- --no-apps
+expect conteneur 'Conteneur détecté'
+expect conteneur 'qemu-guest-agent' absent
+
+echo "== Consoles web, pare-feu"
+run consoles    0 alma9    RPM_RHEL=9 -- --apps netdata,grafana --admin-source 10.0.0.0/8 --no-reboot
+expect consoles 'source address=\\?"?10\.0\.0\.0/8\\?"? port port=\\?"?19999'
+expect consoles 'enable --now grafana-server'
+expect consoles 'service name=\\?"?cockpit'
+run fw-horsligne 0 alma9   RPM_RHEL=9 FIREWALLD=off -- --apps netdata
+expect fw-horsligne 'firewall-offline-cmd --zone=public --add-port=19999/tcp'
+expect fw-horsligne 'firewall-cmd --reload' absent
 
 echo "== Refus attendus (code 1)"
 run liste-invalide 1 alma9 RPM_RHEL=9 -- --packages 'nginx;id'

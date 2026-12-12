@@ -4,8 +4,8 @@
 
 | Version | Maintenue |
 |---|---|
-| 8.3 (`ConfigEL.sh` à la racine) | oui |
-| 8.2 et antérieures (`historique/`) | non – conservées pour mémoire |
+| 8.4 (`ConfigEL.sh` à la racine) | oui |
+| 8.3 et antérieures (`historique/`) | non – conservées pour mémoire |
 
 ## Signaler une vulnérabilité
 
@@ -32,6 +32,8 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
 - Les dépôts ajoutés sont signés (clé GPG importée depuis le site de l'éditeur, en HTTPS) et la vérification des signatures reste active.
   Exception, conforme à la documentation de RPM Fusion : sur Enterprise Linux, le paquet qui *déclare* les dépôts RPM Fusion est installé sans vérification de signature ; les paquets installés ensuite depuis ces dépôts sont, eux, vérifiés.
 - Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
+- Consoles web : Cockpit demande un compte du système ; **Netdata n'a pas d'authentification** et Grafana démarre avec le compte `admin` / `admin` (changement imposé à la première connexion). Sans `--admin-source`, elles sont ouvertes à toute la zone du pare-feu : limitez-les au réseau d'administration.
+- SELinux n'est jamais désactivé ni assoupli : les refus survenus pendant l'exécution sont seulement signalés, avec la commande de diagnostic.
 - Les saisies écrites dans des fichiers système (liste « sans proxy », URL du fichier PAC, listes de paquets) sont contrôlées.
 
 ## Contrôles automatiques du dépôt

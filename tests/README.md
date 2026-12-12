@@ -18,6 +18,7 @@ Le script lit trois chemins qui peuvent être remplacés par l'environnement :
 | `OS_RELEASE` | `/etc/os-release` | fichier de `os-release/` décrivant le système simulé |
 | `SYSFS_PCI` | `/sys/bus/pci/devices` | `pci/` : une carte Intel et une carte NVIDIA factices |
 | `OSTREE_FLAG` | `/run/ostree-booted` | présent = système immuable (refusé) |
+| `SYSFS_DMI` | `/sys/class/dmi/id` | fabricant et modèle (repli de la détection d'hyperviseur) ; absent dans les tests |
 
 Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `curl`, `systemctl`, `subscription-manager`, `firewall-cmd`, `flatpak`, `fwupdmgr`…) affichent l'appel reçu et renvoient une réponse plausible. Pour Fedora 41 et suivantes, `stubs-dnf5/dnf5` est placé devant, avec un lien `dnf -> dnf5` recréé à chaque lancement (c'est ainsi que le script reconnaît dnf5).
 
@@ -38,6 +39,9 @@ Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `c
 | `SB` | état de Secure Boot renvoyé par `mokutil` | `disabled` |
 | `VM` | `1` = machine virtuelle | `0` |
 | `RH_REG` | `0` = RHEL non enregistrée | `1` |
+| `VIRT` | hyperviseur renvoyé par `systemd-detect-virt` (`kvm`, `vmware`, `microsoft`, `oracle`, `xen`, `parallels`…) | `none` |
+| `CONTAINER` | `1` = conteneur | `0` |
+| `FIREWALLD` | `off` = firewalld arrêté (règles écrites avec `firewall-offline-cmd`) | `on` |
 
 ## Ajouter un cas
 
@@ -51,11 +55,11 @@ Exemple : `run rocky8-docker 0 rocky8 RPM_RHEL=8 -- --apps docker --no-reboot`.
 
 ## Vérification sur de vrais systèmes
 
-`real-system.sh` sert au workflow « Systèmes réels » : il est lancé dans un conteneur officiel (Rocky, Alma, Fedora), en root, et exécute `ConfigEL.sh -n --yes` avec toutes les options. Rien n'y est simulé autour du script : vrai `/etc/os-release`, vrais `rpm` et `dnf` / `dnf5`, vraies métadonnées des dépôts.
+`real-system.sh` sert aux workflows « Systèmes réels » : il est lancé dans un conteneur officiel (Rocky, Alma, Fedora), en root, en mode `simulation` (`ConfigEL.sh -n --yes` avec toutes les options) ou `installation` (le script installe vraiment, à réserver à un conteneur jetable). Rien n'y est simulé autour du script : vrai `/etc/os-release`, vrais `rpm` et `dnf` / `dnf5`, vraies métadonnées des dépôts.
 
 ```bash
-real-system.sh ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
-# ex. dans un conteneur : bash /src/tests/real-system.sh EL9 dnf /out
+real-system.sh MODE ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+# ex. dans un conteneur : bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
 Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, si la sortie contient une erreur bash, ou si le script déclare absent un dépôt que dnf connaît. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
@@ -63,6 +67,6 @@ Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire 
 Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
 
 ```bash
-docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/real-system.sh EL9 dnf /out
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 

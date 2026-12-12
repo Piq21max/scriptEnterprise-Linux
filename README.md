@@ -2,12 +2,13 @@
 
 [![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
+[![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
 
 `ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
 
 Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
 
-> Version actuelle : **8.3** (décembre 2026) – licence [MIT](LICENSE)
+> Version actuelle : **8.4** (décembre 2026) – licence [MIT](LICENSE)
 
 ## Systèmes pris en charge
 
@@ -54,16 +55,19 @@ Dans l'ordre :
 3. **EPEL** (EL) – sur Oracle Linux, EPEL de Fedora en plus de celui d'Oracle ; EPEL Next sur CentOS Stream 9.
 4. **Dépôts tiers** : Remi, Microsoft, RPM Fusion.
 5. **Mise à jour complète**, puis paquets de base (Cockpit, fwupd, Flatpak, codecs…).
-6. **Groupes de paquets** (ex. `security-lab` sur Fedora, `development` sur EL).
-7. **Multimédia Fedora** selon la procédure RPM Fusion (ffmpeg complet, accélération vidéo).
-8. **Applications** au choix : `chrome edge brave vscode intune office remmina vlc keepassxc nvidia podman docker hashicorp grafana gh elrepo admin reseau fail2ban` (seules celles qui s'appliquent à la machine sont proposées).
-9. **Versions** : PHP (Remi), Node.js, PostgreSQL (PGDG), Java (Temurin si absent), Python, noyau ELRepo, flux de modules, verrouillage de versions, nombre de noyaux conservés.
-10. **Flatpak / Flathub** et applications Flatpak.
-11. **Firmware** (fwupd) : lister ou appliquer.
-12. **Cockpit** ouvert au pare-feu (tout le réseau ou un sous-réseau).
-13. **Correctifs de sécurité automatiques** (dnf-automatic, dnf5 ou yum-cron).
-14. **Fedora : passage à N+1 ou N+2** (`dnf system-upgrade`), installé au redémarrage.
-15. **Bilan** : avertissements, contrôles (SELinux, pare-feu, heure), redémarrage si nécessaire.
+6. **Outils d'intégration de l'hyperviseur** (machine virtuelle détectée) : `qemu-guest-agent` (KVM, Proxmox, oVirt, OpenStack, Nutanix), `open-vm-tools` (VMware), `hyperv-daemons` (Hyper-V, Azure), `xe-guest-utilities-latest` (Xen, XCP-ng), additions VirtualBox (paquet sur Fedora, prérequis + CD sur EL) ; consigne pour Parallels.
+7. **Groupes de paquets** (ex. `security-lab` sur Fedora, `development` sur EL).
+8. **Multimédia Fedora** selon la procédure RPM Fusion (ffmpeg complet, accélération vidéo).
+9. **Applications** au choix : `chrome edge brave vscode intune office remmina vlc keepassxc nvidia podman docker hashicorp grafana netdata gh elrepo admin reseau fail2ban` (seules celles qui s'appliquent à la machine sont proposées).
+10. **Versions** : PHP (Remi), Node.js, PostgreSQL (PGDG), Java (Temurin si absent), Python, noyau ELRepo, flux de modules, verrouillage de versions, nombre de noyaux conservés.
+11. **Flatpak / Flathub** et applications Flatpak.
+12. **Firmware** (fwupd) : lister ou appliquer.
+13. **Cockpit** (port 9090), comme **Netdata** (19999) et **Grafana** (3000) : services activés et ouverts au pare-feu, à toute la zone ou au seul réseau d'administration (`--admin-source`).
+14. **Correctifs de sécurité automatiques** (dnf-automatic, dnf5 ou yum-cron).
+15. **Fedora : passage à N+1 ou N+2** (`dnf system-upgrade`), installé au redémarrage.
+16. **Bilan** : avertissements, contrôles (SELinux, pare-feu, heure), refus SELinux survenus pendant l'exécution, redémarrage si nécessaire.
+
+**Services, pare-feu et SELinux** : chaque service installé (Cockpit, Netdata, Grafana, Docker, Fail2ban, chrony, outils invité, correctifs automatiques) est activé au démarrage. Sans systemd actif (chroot, `%post` de kickstart, conteneur), il est seulement activé et démarrera au prochain démarrage ; le pare-feu est alors réglé hors ligne (`firewall-offline-cmd`). SELinux reste en mode Enforcing : avec les ports standard, ces services n'ont besoin d'aucune règle supplémentaire, et le bilan signale tout refus (AVC) apparu pendant l'exécution, avec la commande de diagnostic.
 
 Le script est **relançable** : ce qui est déjà en place est détecté et sauté.
 
@@ -77,6 +81,8 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 | `-p URL`, `--no-proxy`, `--proxy-user NOM`, `--no-proxy-for LISTE`, `--persist-proxy`, `--pac URL` | proxy |
 | `--profile desktop\|server\|auto` | profil de la machine |
 | `--firmware no\|check\|apply` | mises à jour firmware |
+| `--guest-tools auto\|no`, `--no-guest-tools` | outils d'intégration de l'hyperviseur détecté (défaut : auto) |
+| `--admin-source CIDR` | réseau autorisé pour Cockpit, Netdata et Grafana (défaut : toute la zone du pare-feu) |
 | `--fedora-upgrade next\|N\|0` | passage à une version supérieure de Fedora |
 | `--apps LISTE`, `--flatpaks LISTE`, `--groups LISTE`, `--packages LISTE` | logiciels |
 | `--php`, `--nodejs`, `--postgresql`, `--java`, `--python`, `--kernel`, `--modules`, `--versionlock` | versions |
@@ -111,7 +117,9 @@ Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : a
 
 **Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux 8 / 9 / 10, AlmaLinux 8 / 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, la cohérence des dépôts (aucun dépôt déclaré absent alors que dnf le connaît), et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
 
-Tout cela reste de la simulation dans des conteneurs : un essai sur machine virtuelle reste nécessaire avant tout déploiement.
+**Installation réelle** : un troisième workflow ([real-install.yml](.github/workflows/real-install.yml)) lance le script **sans simulation** dans ces mêmes images, puis détruit les conteneurs. Les dépôts sont vraiment ajoutés et les paquets vraiment installés : le résumé de chaque système liste les paquets introuvables et les étapes en échec. Il tourne quand le script change, chaque dimanche, ou à la demande.
+
+Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible. Un essai sur machine virtuelle reste nécessaire avant tout déploiement.
 
 ## Prérequis
 
@@ -120,13 +128,14 @@ Tout cela reste de la simulation dans des conteneurs : un essai sur machine virt
 
 ## Historique
 
+- **8.4** – Ouvertures nécessaires aux services installés : activation systemd (y compris sans systemd actif : chroot, kickstart, conteneur), pare-feu (en ligne ou hors ligne) limitable au réseau d'administration (`--admin-source`), contrôle des refus SELinux au bilan. Nouvelle application Netdata (dépôt officiel) ; Grafana démarré et ouvert. Outils d'intégration des hyperviseurs (KVM/QEMU, VMware, Hyper-V, VirtualBox, Xen, Parallels) détectés automatiquement (`--guest-tools`). Installation réelle vérifiée dans des conteneurs.
 - **8.3** – Correction trouvée par la vérification sur de vrais systèmes : `/etc/os-release` est désormais lu clé par clé au lieu d'être exécuté ; sa variable `VERSION` entrait en conflit avec celle du script et affichait une erreur à chaque lancement. Dépôts recherchés aussi dans `/usr/share/dnf5/repos.d` et `/etc/distro.repos.d` : depuis Fedora 45, les dépôts de Fedora n'y sont plus dans `/etc/yum.repos.d` (le dépôt openh264 était vu à tort comme absent). Identifiants des dépôts étendus d'EL8 (`ha`, `resilient-storage`). Verrou `flock` facultatif (absent de certains conteneurs).
 - **8.2** – Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, note de fin de vie d'Amazon Linux 2, ancien proxy enregistré dans `dnf.conf` / `yum.conf` neutralisé, saisies contrôlées (liste « sans proxy », URL PAC), corrections diverses.
 - **8.1** – Suppression de l'ancien proxy et du fichier PAC par défaut.
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
 - **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
 
-Les versions intermédiaires (2.0 à 8.2) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
+Les versions intermédiaires (2.0 à 8.3) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Sécurité
 

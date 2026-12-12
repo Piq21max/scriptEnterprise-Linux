@@ -1,0 +1,78 @@
+# Installation réelle dans des conteneurs jetables : ConfigEL.sh est lancé SANS
+# simulation dans les images officielles de Rocky Linux, AlmaLinux et Fedora. Il
+# ajoute vraiment les dépôts (EPEL, Remi, RPM Fusion, Microsoft, Docker, Grafana,
+# Netdata...) et installe vraiment les paquets ; le conteneur est détruit ensuite.
+# Résultats : par système, les paquets introuvables et les étapes en échec, et le
+# journal complet (artefacts, 14 jours). Les services ne démarrent pas (pas de
+# systemd dans un conteneur) : ils sont seulement activés.
+# Plus long (10 à 30 min par système) : lancé quand le script change, chaque
+# dimanche, ou à la demande (onglet Actions).
+# Actions épinglées par empreinte de commit (version en commentaire) ; Dependabot
+# les met à jour.
+name: Systèmes réels (installation)
+
+on:
+  push:
+    branches: [main]
+    paths: ["ConfigEL.sh", "tests/real-system.sh", ".github/workflows/real-install.yml"]
+  pull_request:
+    paths: ["ConfigEL.sh", "tests/real-system.sh", ".github/workflows/real-install.yml"]
+  schedule:
+    - cron: "13 4 * * 0"     # chaque dimanche à 04:13 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:                   # une seule installation à la fois par branche
+  group: installation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installation:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false         # un système en échec n'arrête pas les autres
+      matrix:
+        include:
+          - { id: rocky8,   name: Rocky Linux 8,  image: "rockylinux/rockylinux:8",  expect: EL8,  pm: dnf }
+          - { id: rocky9,   name: Rocky Linux 9,  image: "rockylinux/rockylinux:9",  expect: EL9,  pm: dnf }
+          - { id: rocky10,  name: Rocky Linux 10, image: "rockylinux/rockylinux:10", expect: EL10, pm: dnf }
+          - { id: alma8,    name: AlmaLinux 8,    image: "almalinux:8",              expect: EL8,  pm: dnf }
+          - { id: alma9,    name: AlmaLinux 9,    image: "almalinux:9",              expect: EL9,  pm: dnf }
+          - { id: alma10,   name: AlmaLinux 10,   image: "almalinux:10",             expect: EL10, pm: dnf }
+          - { id: fedora44, name: Fedora 44,      image: "fedora:44",  expect: "Fedora 44", pm: dnf5 }
+          - { id: fedora45, name: Fedora 45,      image: "fedora:45",  expect: "Fedora 45", pm: dnf5 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Le dépôt est extrait sur l'hôte puis monté en lecture seule dans le
+      # conteneur : aucune action GitHub n'a besoin de tourner dans l'image.
+      - name: Installation dans ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          EXPECT: ${{ matrix.expect }}
+          PM: ${{ matrix.pm }}
+          EXTRA: ${{ matrix.extra }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          # shellcheck disable=SC2086  # EXTRA : options supplémentaires, découpage voulu
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
+            bash /src/tests/real-system.sh installation "$EXPECT" "$PM" /out $EXTRA
+
+      - name: Résumé
+        if: always()
+        run: cat "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Journal complet
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installation-${{ matrix.id }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 14
+          if-no-files-found: ignore

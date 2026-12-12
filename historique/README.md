@@ -17,4 +17,5 @@ Seule modification apportée à ces copies : l'adresse de l'ancien proxy d'entre
 | 8.0 | [ConfigEL_v8.0.sh](ConfigEL_v8.0.sh) | Relecture complète pour tous les systèmes et documentation de chaque fonction ; simulation possible sans root ; gestion de Ctrl+C ; contrôle réel des paquets installés ; nombreuses corrections. |
 | 8.1 | [ConfigEL_v8.1.sh](ConfigEL_v8.1.sh) | Suppression de l'ancien proxy et du fichier PAC proposés par défaut. |
 | 8.2 | [ConfigEL_v8.2.sh](ConfigEL_v8.2.sh) | Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, fin de vie d'Amazon Linux 2, ancien proxy enregistré neutralisé, saisies contrôlées. |
-| 8.3 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [README principal](../README.md#historique). |
+| 8.3 | [ConfigEL_v8.3.sh](ConfigEL_v8.3.sh) | Corrections trouvées sur de vrais systèmes : lecture sûre de `/etc/os-release`, dépôts de Fedora 45 dans `/usr/share/dnf5/repos.d`, identifiants des dépôts étendus d'EL8. |
+| 8.4 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [README principal](../README.md#historique). |

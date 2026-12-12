@@ -1,4 +1,11 @@
 #!/bin/bash
 # Faux « systemd-detect-virt » pour les tests de ConfigEL.sh : simule la commande, sans rien modifier.
 # Réglages par variables d'environnement : voir tests/README.md.
-[[ ${VM:-0} == 1 ]]
+# VIRT = hyperviseur simulé (kvm, vmware, microsoft, oracle, xen...) ; CONTAINER=1 = conteneur.
+case " $* " in
+  *" --container "*|*" -c "*) [[ ${CONTAINER:-0} == 1 ]]; exit ;;
+esac
+v=${VIRT:-none}
+[[ $v == none && ${VM:-0} == 1 ]] && v=kvm
+[[ " $* " == *" -q "* ]] || echo "$v"
+[[ $v != none ]]
