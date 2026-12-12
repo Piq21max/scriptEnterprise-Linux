@@ -65,6 +65,11 @@ errs=$(grep -E 'command not found|commande introuvable|syntax error|erreur de sy
   lines "Avertissements" '\[AVERT\]'
   lines "Dépôts demandés mais absents de ce système" 'Dépôts inexistants ici' 'Dépôts inexistants ici (ignorés) : '
   lines "Remarques" 'Remarque :' 'Remarque : '
+  # Dépôts définis dans l'image : utile pour corriger les identifiants demandés
+  echo; echo "<details><summary>Dépôts définis sur ce système</summary>"; echo
+  echo '```'
+  dnf -q repolist --all 2>/dev/null | head -n 80
+  echo '```'; echo "</details>"
   echo
 } >"$SUMMARY"
 cat "$SUMMARY"
