@@ -16,6 +16,10 @@ on:
 permissions:
   contents: read
 
+concurrency:                   # un nouvel envoi annule la vérification devenue inutile
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   shellcheck-et-simulation:
     name: ShellCheck et simulation

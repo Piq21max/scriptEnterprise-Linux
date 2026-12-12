@@ -4,11 +4,11 @@
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 [![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
 
-`ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
+`ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
 
 Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
 
-> Version actuelle : **8.4** (décembre 2026) – licence [MIT](LICENSE)
+> Version actuelle : **8.5** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
 
 ## Systèmes pris en charge
 
@@ -19,7 +19,7 @@ Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **san
 | CentOS 7, CentOS Linux 8, CentOS Stream 8 / 9 / 10 | – | yum / dnf |
 | AlmaLinux, Rocky Linux, Oracle Linux, Navy Linux… | 7 à 10 selon la distribution | yum / dnf |
 | Scientific Linux | 7 | yum |
-| Amazon Linux | 2 | yum |
+| Amazon Linux | 2 (fin de vie le 30/06/2026) | yum |
 
 Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-release` est reconnu.
 
@@ -115,19 +115,27 @@ Le banc de test lance le script en simulation sur une vingtaine de systèmes (Fe
 
 Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : analyse ShellCheck, banc de test complet, et le même banc sous bash 4.2 (CentOS 7) pour garantir la compatibilité avec EL7.
 
-**Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux 8 / 9 / 10, AlmaLinux 8 / 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, la cohérence des dépôts (aucun dépôt déclaré absent alors que dnf le connaît), et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
+**Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux, AlmaLinux et Oracle Linux 8 / 9 / 10, CentOS Stream 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, la cohérence des dépôts (aucun dépôt déclaré absent alors que yum / dnf le connaît), et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
 
-**Installation réelle** : un troisième workflow ([real-install.yml](.github/workflows/real-install.yml)) lance le script **sans simulation** dans ces mêmes images, puis détruit les conteneurs. Les dépôts sont vraiment ajoutés et les paquets vraiment installés : le résumé de chaque système liste les paquets introuvables et les étapes en échec. Il tourne quand le script change, chaque dimanche, ou à la demande.
+**Installation réelle** : un troisième workflow ([real-install.yml](.github/workflows/real-install.yml)) lance le script **sans simulation** dans ces mêmes images, plus CentOS 7 (EL7, yum, dépôts redirigés vers les archives), puis détruit les conteneurs. Les dépôts sont vraiment ajoutés et les paquets vraiment installés : le résumé de chaque système liste les paquets introuvables et les étapes en échec. Il tourne quand le script change, chaque dimanche, ou à la demande.
 
-Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible. Un essai sur machine virtuelle reste nécessaire avant tout déploiement.
+Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible, et SELinux est désactivé. Ces parties sont vérifiées par le banc simulé ; un essai sur machine virtuelle reste nécessaire avant tout déploiement. Stratégie complète : [ADR-005](docs/adr/ADR-005-strategie-de-test.md).
 
 ## Prérequis
 
 - bash 4.2 ou plus récent (celui d'EL7 suffit), coreutils, util-linux (`flock`), curl.
 - Droits root, sauf en simulation.
 
+## Documentation
+
+- [CHANGELOG.md](CHANGELOG.md) : nouveautés et corrections de chaque version.
+- [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, structure du script, invariants, évaluation et limites connues.
+- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI).
+- [CONTRIBUTING.md](CONTRIBUTING.md) : conventions, ajout d'une application ou d'un système, tests à lancer.
+
 ## Historique
 
+- **8.5** – Relecture intégrale du dépôt : décisions d'architecture documentées (ADR), vérifications réelles étendues à Oracle Linux 8 / 9 / 10, CentOS Stream 9 / 10 et CentOS 7 (EL7, yum), services sans `systemctl` signalés une seule fois au bilan, en-tête et aide complétés.
 - **8.4** – Ouvertures nécessaires aux services installés : activation systemd (y compris sans systemd actif : chroot, kickstart, conteneur), pare-feu (en ligne ou hors ligne) limitable au réseau d'administration (`--admin-source`), contrôle des refus SELinux au bilan. Nouvelle application Netdata (dépôt officiel) ; Grafana démarré et ouvert. Outils d'intégration des hyperviseurs (KVM/QEMU, VMware, Hyper-V, VirtualBox, Xen, Parallels) détectés automatiquement (`--guest-tools`). Installation réelle vérifiée dans des conteneurs.
 - **8.3** – Correction trouvée par la vérification sur de vrais systèmes : `/etc/os-release` est désormais lu clé par clé au lieu d'être exécuté ; sa variable `VERSION` entrait en conflit avec celle du script et affichait une erreur à chaque lancement. Dépôts recherchés aussi dans `/usr/share/dnf5/repos.d` et `/etc/distro.repos.d` : depuis Fedora 45, les dépôts de Fedora n'y sont plus dans `/etc/yum.repos.d` (le dépôt openh264 était vu à tort comme absent). Identifiants des dépôts étendus d'EL8 (`ha`, `resilient-storage`). Verrou `flock` facultatif (absent de certains conteneurs).
 - **8.2** – Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, note de fin de vie d'Amazon Linux 2, ancien proxy enregistré dans `dnf.conf` / `yum.conf` neutralisé, saisies contrôlées (liste « sans proxy », URL PAC), corrections diverses.
@@ -135,7 +143,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
 - **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
 
-Les versions intermédiaires (2.0 à 8.3) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
+Les versions intermédiaires (2.0 à 8.4) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Sécurité
 

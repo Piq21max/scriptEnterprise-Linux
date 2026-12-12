@@ -1,0 +1,39 @@
+# Décisions d'architecture (ADR)
+
+Chaque fichier consigne une décision structurante : son contexte, les options examinées, les compromis et les actions qui en découlent. Une décision n'est jamais réécrite : si elle change, une nouvelle ADR la remplace et l'ancienne passe au statut « Remplacée ».
+
+| N° | Décision | Statut |
+|---|---|---|
+| [001](ADR-001-script-unique.md) | Un script bash unique et autonome | Accepté |
+| [002](ADR-002-modele-execution.md) | Modèle d'exécution : simulation, tolérance aux échecs, relance | Accepté |
+| [003](ADR-003-sources-logicielles.md) | Sources logicielles : dépôts officiels signés | Accepté |
+| [004](ADR-004-services-pare-feu-selinux.md) | Services, pare-feu et SELinux | Accepté |
+| [005](ADR-005-strategie-de-test.md) | Stratégie de test à trois niveaux | Accepté |
+| [006](ADR-006-chaine-ci.md) | Chaîne d'intégration continue digne de confiance | Accepté |
+
+Vue d'ensemble et évaluation : [architecture.md](../architecture.md).
+
+## Modèle
+
+```markdown
+# ADR-NNN : Titre
+
+**Statut :** Proposé | Accepté | Obsolète | Remplacée par ADR-NNN
+**Date :** JJ/MM/AAAA
+**Décideurs :** …
+
+## Contexte
+## Décision
+## Options examinées
+### Option A : …
+| Dimension | Évaluation |
+|---|---|
+| Complexité | … |
+| Coût | … |
+| Évolutivité | … |
+| Familiarité | … |
+**Pour :** … **Contre :** …
+## Analyse des compromis
+## Conséquences
+## Actions
+```

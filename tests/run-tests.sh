@@ -164,6 +164,21 @@ printf '\n%.0s' {1..80} | env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" P
   CURL_DIRECT=ok bash "$SCRIPT" -n -i >"$log" 2>&1
 check assistant 0 $? "$log"
 
+# En simulation, les fausses commandes ne doivent recevoir aucun appel qui
+# modifierait un vrai système : tout doit passer par run / try / write_file.
+echo "== Aucune modification en simulation"
+MUTATING='^(dnf|dnf5|yum) .*\b(install|upgrade|update|remove|erase|reinstall|downgrade|distro-sync|swap|config-manager|versionlock (add|delete)|module (enable|disable|reset)|system-upgrade (download|reboot)|offline reboot)\b'
+MUTATING+='|^systemctl (enable|disable|start|stop|restart|reload|mask)\b|^firewall-(cmd|offline-cmd) .*--(add|remove|set|reload)'
+MUTATING+='|^(shutdown|reboot)\b|^subscription-manager (repos|config|register|attach)\b|^flatpak (install|update|uninstall|remote-add|remote-modify)\b'
+MUTATING+='|^fwupdmgr (update|refresh|install)\b|^dconf update|^fedora-third-party enable|^amazon-linux-extras install|^yum-config-manager'
+mut=$(grep -h 'STUB> ' "$WORK"/*.log | sed 's/^ *STUB> //' | grep -E "$MUTATING" | sort -u)
+if [[ -z $mut ]]; then
+  PASS=$((PASS + 1)); echo "  OK     simulation   aucun appel modifiant le système"
+else
+  FAIL=$((FAIL + 1)); echo "  ÉCHEC  simulation   appels réels détectés :"; printf '           %s\n' "${mut%%$'\n'*}"
+  (( VERBOSE )) && printf '%s\n' "$mut"
+fi
+
 echo
 echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
 (( FAIL == 0 ))

@@ -4,8 +4,8 @@
 
 | Version | Maintenue |
 |---|---|
-| 8.4 (`ConfigEL.sh` à la racine) | oui |
-| 8.3 et antérieures (`historique/`) | non – conservées pour mémoire |
+| 8.5 (`ConfigEL.sh` à la racine) | oui |
+| 8.4 et antérieures (`historique/`) | non – conservées pour mémoire |
 
 ## Signaler une vulnérabilité
 
@@ -33,7 +33,7 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
   Exception, conforme à la documentation de RPM Fusion : sur Enterprise Linux, le paquet qui *déclare* les dépôts RPM Fusion est installé sans vérification de signature ; les paquets installés ensuite depuis ces dépôts sont, eux, vérifiés.
 - Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
 - Consoles web : Cockpit demande un compte du système ; **Netdata n'a pas d'authentification** et Grafana démarre avec le compte `admin` / `admin` (changement imposé à la première connexion). Sans `--admin-source`, elles sont ouvertes à toute la zone du pare-feu : limitez-les au réseau d'administration.
-- SELinux n'est jamais désactivé ni assoupli : les refus survenus pendant l'exécution sont seulement signalés, avec la commande de diagnostic.
+- SELinux n'est jamais désactivé ni assoupli (ni mode, ni booléen, ni module) : les refus survenus pendant l'exécution sont seulement signalés, avec la commande de diagnostic. Justification : [ADR-004](docs/adr/ADR-004-services-pare-feu-selinux.md).
 - Les saisies écrites dans des fichiers système (liste « sans proxy », URL du fichier PAC, listes de paquets) sont contrôlées.
 
 ## Contrôles automatiques du dépôt
@@ -41,4 +41,5 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
 - **ShellCheck** à chaque envoi, résultats suivis dans Code scanning ;
 - **CodeQL** (sécurité et qualité) sur les workflows GitHub Actions ;
 - **Dependabot** : alertes et mises à jour des actions GitHub utilisées, épinglées par empreinte de commit (une étiquette déplacée ne peut pas changer le code exécuté) ;
-- **Secret scanning** avec protection à l'envoi (push protection).
+- **Secret scanning** avec protection à l'envoi (push protection) ;
+- **workflows** à permissions minimales (lecture seule, jeton non conservé après l'extraction), ShellCheck vérifié par somme SHA-256. Justification : [ADR-006](docs/adr/ADR-006-chaine-ci.md).

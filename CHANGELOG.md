@@ -1,0 +1,45 @@
+# Journal des modifications
+
+Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
+
+## [8.5] – 12/12/2026
+
+Relecture intégrale du dépôt et documentation de l'architecture.
+
+### Ajouté
+- Décisions d'architecture ([docs/adr/](docs/adr/README.md)) : script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, stratégie de test, chaîne CI.
+- [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, points d'extension, invariants, évaluation et limites connues.
+- [CONTRIBUTING.md](CONTRIBUTING.md), ce journal, `.editorconfig`.
+- Vérifications sur de vrais systèmes étendues à Oracle Linux 8 / 9 / 10 et CentOS Stream 9 / 10 (simulation et installation), et à CentOS 7 (installation : EL7, yum, dépôts redirigés vers les archives).
+- `tests/real-system.sh` accepte yum (EL7).
+- Banc de test : contrôle qu'en simulation aucune commande modifiant le système n'est réellement appelée (toute modification doit passer par `run`, `try` ou `write_file`).
+
+### Modifié
+- Sans `systemctl`, les services à activer à la main sont regroupés en une seule remarque au bilan (au lieu d'une par service).
+- En-tête du script : services, pare-feu, SELinux et outils invité décrits dans les principes ; renvoi aux ADR.
+- Aide de `--guest-tools` : Parallels (consigne seule) et équivalence avec `--no-guest-tools`.
+- Workflows de test : une nouvelle exécution annule celle devenue inutile sur la même branche.
+
+### Vérifié (documentation officielle, décembre 2026)
+- dnf5 : `config-manager setopt` / `addrepo --from-repofile`, `system-upgrade download` + `offline reboot`, `versionlock add`, `needs-restarting` (option `-r` conservée sans effet), surcharges dans `/etc/dnf/automatic.conf`.
+- firewalld : règles riches avec `family` obligatoire dès qu'une adresse source est donnée, `firewall-offline-cmd` quand le service est arrêté.
+- Actions GitHub épinglées à jour (checkout 7.0.1, upload-artifact 7.0.2, codeql-action 4.39.6).
+
+## [8.4] – 12/2026
+- Services : activation systemd (y compris sans systemd actif), pare-feu en ligne ou hors ligne, accès aux consoles limitable (`--admin-source`), refus SELinux signalés au bilan.
+- Netdata (dépôt officiel) ; Grafana démarré et ouvert.
+- Outils d'intégration des hyperviseurs détectés automatiquement (`--guest-tools`).
+- Installation réelle vérifiée dans des conteneurs (workflow « Systèmes réels (installation) »).
+
+## [8.3] – 12/2026
+- `/etc/os-release` lu clé par clé (corrige « VERSION: readonly variable »).
+- Dépôts de Fedora 45 dans `/usr/share/dnf5/repos.d` ; identifiants des dépôts étendus d'EL8.
+
+## [8.2] – 12/2026
+- EPEL 7 et Scientific Linux 7 redirigés vers les archives ; fin de vie d'Amazon Linux 2 signalée ; ancien proxy enregistré neutralisé ; saisies contrôlées.
+
+## [8.1] – 12/2026
+- Suppression de l'ancien proxy d'entreprise et du fichier PAC proposés par défaut.
+
+## [8.0] et antérieures
+- Voir le tableau de [historique/README.md](historique/README.md) : assistant interactif, EL7 à EL10 et Fedora, dépôts tiers, mise à niveau de Fedora, groupes de paquets et versions.

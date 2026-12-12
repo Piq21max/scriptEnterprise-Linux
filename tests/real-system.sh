@@ -3,9 +3,10 @@
 #  tests/real-system.sh - ConfigEL.sh sur un VRAI système (conteneur jetable)
 # -----------------------------------------------------------------------------
 #  Lancé par les workflows « Systèmes réels » dans un conteneur officiel (Rocky,
-#  Alma, Fedora...), en root. Contrairement à run-tests.sh, rien n'est simulé
+#  Alma, Oracle Linux, CentOS, Fedora...), en root. Contrairement à run-tests.sh, rien n'est simulé
 #  autour du script : vrai /etc/os-release, vrais rpm et dnf / dnf5, vrais
-#  fichiers de dépôts et vraies métadonnées téléchargées sur Internet.
+#  fichiers de dépôts et vraies métadonnées téléchargées sur Internet (yum, dnf 4
+#  ou dnf5 selon le système).
 #    - mode simulation   : le script tourne avec -n, il n'installe rien ;
 #    - mode installation : le script installe VRAIMENT dépôts et paquets (à ne
 #      lancer que dans un conteneur jetable) ; le résumé liste les paquets
@@ -15,10 +16,10 @@
 #    MODE         simulation | installation ;
 #    ATTENDU      libellé du système attendu dans le récapitulatif (ex. « EL9 »,
 #                 « Fedora 45 ») ;
-#    GESTIONNAIRE outil attendu : dnf ou dnf5 ;
+#    GESTIONNAIRE outil attendu : yum, dnf ou dnf5 ;
 #    DOSSIER_SORTIE reçoit le journal complet et un résumé (Markdown).
 #  Contrôles : code retour 0 ou 2, système et gestionnaire détectés conformes,
-#  aucune erreur bash, et aucun dépôt déclaré absent alors que dnf le connaît.
+#  aucune erreur bash, et aucun dépôt déclaré absent alors que yum / dnf le connaît.
 #  Code retour : 0 si tout est conforme, 1 sinon.
 # =============================================================================
 set -o pipefail
@@ -45,6 +46,17 @@ REAL=(--apps chrome,edge,brave,vscode,office,remmina,vlc,keepassxc,podman,docker
       --kernels 3 --packages nginx,git --versionlock nginx --firmware no
       --auto-security --no-flatpak --profile desktop --no-reboot)
 
+# repo_ids : identifiants des dépôts définis (actifs ou non). yum (EL7) affiche
+# « base/7/x86_64 », précédé de ! ou * selon l'état des métadonnées.
+repo_ids() {
+  if [[ $PM == yum ]]; then
+    yum -q repolist all 2>/dev/null | awk '$1 != "repo" && $1 != "repolist:" { sub(/^[!*]/, "", $1); sub(/\/.*/, "", $1); print $1 }'
+  else
+    dnf -q repolist --all 2>/dev/null | awk '$1 != "repo" { print $1 }'
+  fi
+}
+repo_table() { if [[ $PM == yum ]]; then yum -q repolist all 2>/dev/null; else dnf -q repolist --all 2>/dev/null; fi; }
+
 # shellcheck source=/dev/null  # fichier du système testé
 . /etc/os-release
 echo "Système : $PRETTY_NAME"
@@ -68,11 +80,11 @@ sys=$(grep -m1 '^  Système ' "$LOG" | sed 's/^  Système *//')
 # qui citent /var/tmp/rpm-tmp.* et dépendent du conteneur)
 errs=$(grep -E 'ConfigEL\.sh: (line|ligne) [0-9]+|readonly variable|unbound variable' "$LOG")
 [[ -z $errs ]] || fail+=("erreurs bash dans la sortie")
-# Cohérence : un dépôt que le script déclare absent ne doit pas être connu de dnf
-known=$(dnf -q repolist --all 2>/dev/null | awk '$1 != "repo" { print $1 }')
+# Cohérence : un dépôt que le script déclare absent ne doit pas être connu de yum / dnf
+known=$(repo_ids)
 while read -r -a absent; do
   for r in "${absent[@]}"; do
-    grep -qxF -- "$r" <<<"$known" && fail+=("dépôt « $r » déclaré absent alors que dnf le connaît")
+    grep -qxF -- "$r" <<<"$known" && fail+=("dépôt « $r » déclaré absent alors que $PM le connaît")
   done
 done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
 
@@ -96,7 +108,7 @@ done < <(grep -h 'Dépôts inexistants ici' "$LOG" | sed 's/.*(ignorés) : //')
   # Dépôts définis dans l'image : utile pour corriger les identifiants demandés
   echo; echo "<details><summary>Dépôts définis sur ce système</summary>"; echo
   echo '```'
-  dnf -q repolist --all 2>/dev/null | head -n 80
+  repo_table | head -n 80
   echo '```'; echo "</details>"
   echo
 } >"$SUMMARY"

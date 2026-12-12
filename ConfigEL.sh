@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.4 - 12/2026                                     A exécuter en root
+#  Version 8.5 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
@@ -45,11 +45,18 @@
 #      transforment un échec en avertissement (listé dans le bilan, code 2) ;
 #      try(), réservé aux étapes facultatives, le signale seulement.
 #    - Le script est relançable : ce qui est déjà en place est détecté et sauté.
+#    - Services, pare-feu, SELinux : chaque service installé est activé (systemd),
+#      chaque console web est ouverte au pare-feu (firewalld), limitée au réseau
+#      --admin-source s'il est donné ; SELinux n'est jamais assoupli, ses refus
+#      survenus pendant l'exécution sont signalés dans le bilan.
+#    - En machine virtuelle, les outils d'intégration de l'hyperviseur détecté sont
+#      installés (agent QEMU, open-vm-tools, démons Hyper-V, Xen, VirtualBox).
 #    - Compatible bash 4.2 (EL7) : pas de « set -u » ni de fonctionnalités récentes.
+#    - Choix d'architecture documentés dans docs/adr/ (dépôt GitHub).
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly SCRIPT_VERSION="8.4"   # pas « VERSION » : nom réservé par /etc/os-release
+readonly SCRIPT_VERSION="8.5"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -138,7 +145,7 @@ WARNINGS=(); NOTICES=(); SM_PROXY=(); PMC=()
 REBOOT_NEEDED=0; IS_VM=0; CRB_DONE=0; PROXY_SRC=""; START=$SECONDS
 UPGRADE_READY=0; EDGE_DONE=0; EL=0; FEDORA_VER=0; REL=""; IS_STREAM=0   # REL = libellé : « EL9 » ou « Fedora 44 »
 SL_OBSOLETE=0; PM_CONF=""
-HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); AUDIT_START=""   # virtualisation, services, SELinux
+HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); SVC_MANUAL=(); AUDIT_START=""   # virtualisation, services, SELinux
 FW_STATE=""; FW_CMD=(); FW_ZONE=""; FW_LIVE=0; FW_CHANGED=0        # pare-feu (voir fw_init)
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
@@ -244,6 +251,7 @@ pm_available() {
 }
 # pm_needs_restart : 0 = rien à faire, 1 = redémarrage nécessaire (noyau, glibc...).
 # needs-restarting est fourni par PM_TOOLS : s'il manque, aucune conclusion.
+# dnf5 accepte encore -r (sans effet) : son comportement par défaut est celui-là.
 pm_needs_restart() {
   installed "$PM_TOOLS" || return 0
   if [[ $PM == yum ]]; then needs-restarting -r >/dev/null 2>&1; else dnf needs-restarting -r >/dev/null 2>&1; fi
@@ -336,12 +344,16 @@ sm_enable() {   # sm_enable run|try dépôt... : active des dépôts Red Hat (ab
 # Le script peut tourner sans systemd actif (chroot, %post de kickstart, conteneur) :
 # les services sont alors seulement activés (démarrage au prochain boot) et le
 # pare-feu est réglé hors ligne (firewall-offline-cmd).
+# SELinux : aucun booléen, aucun module ni mode n'est modifié. Les fichiers sont
+# écrits en place (jamais déplacés depuis /tmp) et gardent donc le contexte prévu
+# pour leur dossier ; les refus (AVC) survenus pendant l'exécution sont comptés
+# dans le bilan (do_checks).
 systemd_running() { [[ -d /run/systemd/system ]]; }
 
 # svc_enable UNITÉ... : active au démarrage et démarre tout de suite si systemd tourne.
 svc_enable() {
   if (( ! DRY_RUN )) && ! command -v systemctl >/dev/null 2>&1; then
-    note "systemd absent : activer $* à la main."; return 0
+    SVC_MANUAL+=("$@"); return 0                 # signalés une seule fois dans le bilan
   fi
   if (( DRY_RUN )) || systemd_running; then run systemctl enable --now "$@"
   else run systemctl enable "$@" && SVC_DEFERRED+=("$@"); fi
@@ -608,7 +620,8 @@ Système
       --profile P          desktop | server | auto (auto = selon graphical.target)
       --firmware MODE      no | check | apply   (défaut : no)
       --guest-tools MODE   auto | no : outils d'intégration de l'hyperviseur détecté (KVM,
-                           VMware, Hyper-V, VirtualBox, Xen) ; défaut auto, --no-guest-tools
+                           VMware, Hyper-V, VirtualBox, Xen ; Parallels : consigne seule) ;
+                           défaut auto ; --no-guest-tools équivaut à « no »
       --fedora-upgrade V   Fedora : « next » (N+1), un numéro (N+1 ou N+2), ou 0 = aucune
       --fedora-upgrade-allowerasing   Autorise la suppression des paquets qui bloquent
       --auto-security      Correctifs de sécurité automatiques (dnf-automatic / yum-cron)
@@ -727,11 +740,10 @@ osr_get() {
   printf '%s' "$v"
 }
 
-# Renseigne FAMILY (rhel, ol, centos, clone, amzn, fedora), EL ou FEDORA_VER, REL,
-# ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE, IS_VM, HYPERVISOR et
-# IS_CONTAINER, ou arrête le script
-# sur un système non pris en charge. Les macros rpm (%rhel, %fedora) priment sur
-# os-release pour reconnaître les dérivés.
+# detect_system : renseigne FAMILY (rhel, ol, centos, clone, amzn, fedora), EL ou
+# FEDORA_VER, REL, ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE,
+# IS_VM, HYPERVISOR et IS_CONTAINER, ou arrête le script sur un système non pris en
+# charge. Les macros rpm (%rhel, %fedora) priment sur os-release pour les dérivés.
 detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
   # Clés lues une à une (le fichier n'est jamais exécuté) ; VARIANT_ID sert aussi
@@ -2082,6 +2094,9 @@ do_checks() {
   local s n progs
   if (( ${#SVC_DEFERRED[@]} )); then
     note "systemd inactif (chroot, kickstart, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
+  fi
+  if (( ${#SVC_MANUAL[@]} )); then
+    note "systemctl absent : services à activer à la main : ${SVC_MANUAL[*]}."
   fi
   if [[ -n $AUDIT_START && -r /var/log/audit/audit.log ]]; then
     s=$(tail -c +"$((AUDIT_START + 1))" /var/log/audit/audit.log 2>/dev/null | grep 'type=AVC')

@@ -9,6 +9,8 @@ tests/run-tests.sh -v     # affiche aussi le chemin du journal de chaque cas
 
 Code retour : `0` si tous les cas donnent le résultat attendu, `1` sinon. `shellcheck` est utilisé s'il est installé.
 
+En fin de banc, un contrôle vérifie qu'aucun appel modifiant le système (`dnf install`, `systemctl enable`, `firewall-cmd --add-…`, `flatpak install`…) n'a atteint les fausses commandes : en simulation, toute modification doit passer par `run`, `try` ou `write_file`, qui l'affichent sans l'exécuter.
+
 ## Comment ça marche
 
 Le script lit trois chemins qui peuvent être remplacés par l'environnement :
@@ -56,14 +58,15 @@ Exemple : `run rocky8-docker 0 rocky8 RPM_RHEL=8 -- --apps docker --no-reboot`.
 
 ## Vérification sur de vrais systèmes
 
-`real-system.sh` sert aux workflows « Systèmes réels » : il est lancé dans un conteneur officiel (Rocky, Alma, Fedora), en root, en mode `simulation` (`ConfigEL.sh -n --yes` avec toutes les options) ou `installation` (le script installe vraiment, à réserver à un conteneur jetable). Rien n'y est simulé autour du script : vrai `/etc/os-release`, vrais `rpm` et `dnf` / `dnf5`, vraies métadonnées des dépôts.
+`real-system.sh` sert aux workflows « Systèmes réels » : il est lancé dans un conteneur officiel (Rocky, Alma, Oracle Linux, CentOS Stream, CentOS 7, Fedora), en root, en mode `simulation` (`ConfigEL.sh -n --yes` avec toutes les options) ou `installation` (le script installe vraiment, à réserver à un conteneur jetable). Rien n'y est simulé autour du script : vrai `/etc/os-release`, vrais `rpm` et `yum` / `dnf` / `dnf5`, vraies métadonnées des dépôts.
 
 ```bash
 real-system.sh MODE ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+# GESTIONNAIRE : yum (EL7), dnf (EL8 à EL10) ou dnf5 (Fedora 41 et suivantes)
 # ex. dans un conteneur : bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
-Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, si la sortie contient une erreur bash, ou si le script déclare absent un dépôt que dnf connaît. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
+Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, si la sortie contient une erreur bash, ou si le script déclare absent un dépôt que yum / dnf connaît. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
 
 Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
 

@@ -1,0 +1,52 @@
+# Contribuer à ConfigEL
+
+Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une modification soit acceptée. Les raisons de ces règles sont détaillées dans [docs/adr/](docs/adr/README.md).
+
+## Règles du script
+
+- **Un seul fichier**, compatible **bash 4.2** (EL7) : pas de `set -u`, pas de `${var@Q}`, pas de tableaux associatifs déclarés implicitement, pas de `mapfile -d`.
+- **Aucune commande de modification en direct** : passer par `run` (échec = avertissement), `try` (étape facultative) ou `write_file`. C'est ce qui garantit la simulation (`-n`).
+- **Relançable** : détecter ce qui est déjà en place (`installed`, `known_repos`, fichier existant) avant d'agir.
+- **Dépôts signés** : `gpgcheck=1`, URL HTTPS de l'éditeur ; jamais de `curl | bash` ni de binaire téléchargé.
+- **Services et pare-feu** : `svc_enable` / `svc_start` et `fw_open` ; ne jamais modifier SELinux.
+- **Secrets** : le mot de passe du proxy ne doit apparaître ni sur la ligne de commande de `dnf`, ni sur disque, ni dans le journal.
+- **Langue** : messages et commentaires en français ; chaque fonction précédée d'un commentaire qui dit ce qu'elle fait.
+- Indentation de 2 espaces, fins de ligne LF (voir `.editorconfig`).
+
+## Ajouter une application
+
+1. Ajouter sa clé à `APP_KEYS` (section 2).
+2. Compléter `app_label`, `app_ok` (systèmes concernés) et, si utile, `app_hint` (section 12).
+3. Écrire `app_<clé>` : dépôt de l'éditeur avec `add_repo` ou `pm_addrepo`, installation avec `pkg_install`, puis `svc_enable` et `fw_open` si c'est un service réseau.
+4. Ajouter l'application aux listes `FULL` de `tests/run-tests.sh` et `tests/real-system.sh` (et `REAL` si elle s'installe en conteneur).
+
+## Ajouter un système
+
+- Un dérivé qui déclare `ID_LIKE=rhel`, `centos` ou `fedora` est en général reconnu sans modification.
+- Sinon, adapter `detect_system` (section 10), ajouter un fichier `tests/os-release/<nom>` et un cas `run` dans `tests/run-tests.sh`.
+- S'il existe une image officielle, l'ajouter aux matrices de `real-systems.yml` et `real-install.yml`.
+
+## Vérifier avant d'envoyer
+
+```bash
+bash -n ConfigEL.sh
+shellcheck ConfigEL.sh tests/*.sh tests/stubs/* tests/stubs-dnf5/*
+tests/run-tests.sh
+# facultatif, avec Docker ou Podman :
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out rockylinux/rockylinux:9 \
+  bash /src/tests/real-system.sh simulation EL9 dnf /out
+```
+
+Les mêmes contrôles, et l'installation réelle sur quatorze systèmes, tournent sur GitHub à chaque envoi (onglet **Actions**).
+
+## Version et historique
+
+Pour une nouvelle version : copier l'ancienne dans `historique/ConfigEL_vX.Y.sh`, compléter `historique/README.md`, puis mettre à jour `SCRIPT_VERSION` et l'en-tête du script, `CHANGELOG.md`, l'historique du `README.md` et les versions maintenues de `SECURITY.md`.
+
+## Mettre à jour ShellCheck dans la CI
+
+Relever sur la page de version GitHub de ShellCheck la somme SHA-256 de `shellcheck-vX.Y.Z.linux.x86_64.tar.xz`, puis la reporter avec le numéro de version dans `.github/workflows/tests.yml` et `.github/workflows/code-scanning.yml`. Les actions GitHub, elles, sont mises à jour par Dependabot.
+
+## Sécurité
+
+Une faille se signale en privé : voir [SECURITY.md](SECURITY.md).
