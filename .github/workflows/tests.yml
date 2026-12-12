@@ -1,0 +1,47 @@
+# Vérification automatique de ConfigEL.sh à chaque envoi (push) et demande de fusion.
+#  - shellcheck-et-simulation : analyse ShellCheck (version figée) puis banc de test
+#    complet en simulation (tests/run-tests.sh), sans root, sur Ubuntu.
+#  - bash-4.2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
+#    script reste compatible avec le bash d'EL7 (4.2).
+# Aucun job ne modifie de système réel : le script tourne toujours en simulation (-n).
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:        # lancement manuel depuis l'onglet Actions
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck-et-simulation:
+    runs-on: ubuntu-latest
+    env:
+      SHELLCHECK_VERSION: v0.11.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer ShellCheck ${{ env.SHELLCHECK_VERSION }}
+        run: |
+          curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" | tar -xJ
+          sudo install -m 755 "shellcheck-${SHELLCHECK_VERSION}/shellcheck" /usr/local/bin/shellcheck
+          shellcheck --version
+
+      - name: Analyse des scripts de test
+        run: shellcheck tests/run-tests.sh tests/stubs/* tests/stubs-dnf5/*
+
+      - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
+        run: tests/run-tests.sh -v
+
+  bash-4.2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Les actions GitHub ne tournent pas dans CentOS 7 (glibc trop ancienne) :
+      # le dépôt est extrait sur l'hôte puis monté dans le conteneur.
+      - name: Banc de test sous bash 4.2 (CentOS 7)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src centos:7 \
+            bash -c 'bash --version | head -n 1 && useradd -m testeur && su testeur -c "bash /src/tests/run-tests.sh"'

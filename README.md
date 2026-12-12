@@ -1,5 +1,7 @@
 # ConfigEL – post-installation des distributions Red Hat
 
+[![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
+
 `ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
 
 Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
@@ -104,6 +106,8 @@ tests/run-tests.sh
 
 Le banc de test lance le script en simulation sur une vingtaine de systèmes (Fedora 40 à 44, RHEL 7 / 9 / 10, Alma, Rocky, Oracle Linux, CentOS, Scientific Linux, Amazon Linux 2…), avec de fausses commandes `dnf`, `yum`, `rpm`, `curl`… Il vérifie aussi les refus, l'assistant et le masquage du mot de passe. Rien n'est installé ni modifié. Détails : [tests/README.md](tests/README.md).
 
+Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : analyse ShellCheck, banc de test complet, et le même banc sous bash 4.2 (CentOS 7) pour garantir la compatibilité avec EL7.
+
 Ces tests valident la logique du script, pas le comportement réel des dépôts : un essai sur machine virtuelle reste nécessaire avant tout déploiement.
 
 ## Prérequis
@@ -116,7 +120,9 @@ Ces tests valident la logique du script, pas le comportement réel des dépôts 
 - **8.2** – Deuxième relecture complète : EPEL 7 et Scientific Linux 7 redirigés vers les archives, note de fin de vie d'Amazon Linux 2, ancien proxy enregistré dans `dnf.conf` / `yum.conf` neutralisé, saisies contrôlées (liste « sans proxy », URL PAC), corrections diverses.
 - **8.1** – Suppression de l'ancien proxy et du fichier PAC par défaut.
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
-- **Versions précédentes** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
+- **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
+
+Les versions intermédiaires (2.0 à 8.1) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Licence
 
