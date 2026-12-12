@@ -48,3 +48,21 @@ run NOM CODE_ATTENDU FICHIER_OS_RELEASE [VARIABLE=valeur...] -- options du scrip
 ```
 
 Exemple : `run rocky8-docker 0 rocky8 RPM_RHEL=8 -- --apps docker --no-reboot`.
+
+## Vérification sur de vrais systèmes
+
+`real-system.sh` sert au workflow « Systèmes réels » : il est lancé dans un conteneur officiel (Rocky, Alma, Fedora), en root, et exécute `ConfigEL.sh -n --yes` avec toutes les options. Rien n'y est simulé autour du script : vrai `/etc/os-release`, vrais `rpm` et `dnf` / `dnf5`, vraies métadonnées des dépôts.
+
+```bash
+real-system.sh ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+# ex. dans un conteneur : bash /src/tests/real-system.sh EL9 dnf /out
+```
+
+Il échoue si le code retour n'est ni 0 ni 2, si le système ou le gestionnaire détecté n'est pas celui attendu, ou si la sortie contient une erreur bash. Il écrit le journal complet et un résumé Markdown dans `DOSSIER_SORTIE`.
+
+Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
+
+```bash
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/real-system.sh EL9 dnf /out
+```
+

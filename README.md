@@ -1,6 +1,7 @@
 # ConfigEL – post-installation des distributions Red Hat
 
 [![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
+[![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 
 `ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, correctifs de sécurité automatiques et, sur Fedora, passage à la version suivante.
 
@@ -108,7 +109,9 @@ Le banc de test lance le script en simulation sur une vingtaine de systèmes (Fe
 
 Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : analyse ShellCheck, banc de test complet, et le même banc sous bash 4.2 (CentOS 7) pour garantir la compatibilité avec EL7.
 
-Ces tests valident la logique du script, pas le comportement réel des dépôts : un essai sur machine virtuelle reste nécessaire avant tout déploiement.
+**Systèmes réels** : un second workflow lance le script en simulation dans les images officielles de Rocky Linux 8 / 9 / 10, AlmaLinux 8 / 9 / 10 et Fedora 44 / 45, avec leurs vrais dépôts ([tests/real-system.sh](tests/real-system.sh)). Il vérifie la détection du système et du gestionnaire de paquets, l'absence d'erreur, et publie pour chaque système un résumé (avertissements, dépôts demandés mais absents, remarques) et le journal complet. Il tourne quand le script change, et chaque lundi car les dépôts évoluent.
+
+Tout cela reste de la simulation dans des conteneurs : un essai sur machine virtuelle reste nécessaire avant tout déploiement.
 
 ## Prérequis
 

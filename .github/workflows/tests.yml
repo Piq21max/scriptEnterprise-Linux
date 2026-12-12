@@ -39,7 +39,7 @@ jobs:
           shellcheck --version
 
       - name: Analyse des scripts de test
-        run: shellcheck tests/run-tests.sh tests/stubs/* tests/stubs-dnf5/*
+        run: shellcheck tests/run-tests.sh tests/real-system.sh tests/stubs/* tests/stubs-dnf5/*
 
       - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
         run: tests/run-tests.sh -v

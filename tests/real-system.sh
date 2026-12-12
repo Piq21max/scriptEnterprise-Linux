@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  tests/real-system.sh - ConfigEL.sh en simulation sur un VRAI système
+# -----------------------------------------------------------------------------
+#  Lancé par le workflow « Systèmes réels » dans un conteneur officiel (Rocky,
+#  Alma, Fedora...), en root. Contrairement à run-tests.sh, rien n'est simulé
+#  autour du script : vrai /etc/os-release, vrais rpm et dnf / dnf5, vrais
+#  fichiers de dépôts et vraies métadonnées téléchargées sur Internet. Seul le
+#  script est en simulation (-n) : il n'installe rien et ne modifie rien.
+#
+#  Utilisation : real-system.sh ATTENDU GESTIONNAIRE DOSSIER_SORTIE [options...]
+#    ATTENDU      libellé du système attendu dans le récapitulatif (ex. « EL9 »,
+#                 « Fedora 45 ») ;
+#    GESTIONNAIRE outil attendu : dnf ou dnf5 ;
+#    DOSSIER_SORTIE reçoit le journal complet et un résumé (Markdown).
+#  Code retour : 0 si tout est conforme, 1 sinon.
+# =============================================================================
+set -o pipefail
+
+EXPECT=$1 PM=$2 OUT=$3; shift 3
+HERE=$(cd "$(dirname "$0")" && pwd)
+SCRIPT="$HERE/../ConfigEL.sh"
+LOG="$OUT/configel.log" SUMMARY="$OUT/summary.md"
+mkdir -p "$OUT"
+
+# Même jeu d'options que le banc de test : toutes les applications et versions,
+# pour interroger un maximum de vrais dépôts. Pas de firmware (sans objet en conteneur).
+# shellcheck disable=SC2054  # virgules voulues : ce sont des listes passées au script
+FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,gh,elrepo,admin,reseau,fail2ban
+      --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 17,21 --python 3.12
+      --kernel lt --kernels 3 --packages nginx,git --versionlock nginx --firmware no
+      --extra-repos --auto-security --flatpaks com.slack.Slack --profile desktop --no-reboot)
+
+# shellcheck source=/dev/null  # fichier du système testé
+. /etc/os-release
+echo "Système : $PRETTY_NAME"
+bash "$SCRIPT" -n --yes "${FULL[@]}" "$@" >"$LOG" 2>&1 </dev/null
+rc=$?
+
+# ---- Contrôles ---------------------------------------------------------------
+fail=()
+case $rc in
+  0|2) ;;                                     # 2 = avertissements : listés ci-dessous
+  *)   fail+=("code retour $rc (0 ou 2 attendu)") ;;
+esac
+sys=$(grep -m1 '^  Système ' "$LOG" | sed 's/^  Système *//')
+[[ $sys == *"($EXPECT,"* ]] || fail+=("système détecté « $sys », attendu « $EXPECT »")
+[[ $sys == *", $PM)"* ]]    || fail+=("gestionnaire détecté « $sys », attendu « $PM »")
+errs=$(grep -E 'command not found|commande introuvable|syntax error|erreur de syntaxe|unbound variable|: ligne [0-9]+ ?:|: line [0-9]+:' "$LOG")
+[[ -z $errs ]] || fail+=("erreurs bash dans la sortie")
+
+# ---- Résumé pour la page du workflow -----------------------------------------
+{
+  if (( ${#fail[@]} )); then echo "### ❌ $PRETTY_NAME"; else echo "### ✅ $PRETTY_NAME"; fi
+  echo
+  echo "- Détecté : \`${sys:-?}\` – code retour $rc"
+  for f in "${fail[@]}"; do echo "- **Échec : $f**"; done
+  [[ -n $errs ]] && { echo; echo '```'; echo "$errs" | head -n 20; echo '```'; }
+  lines() {   # lines TITRE MOTIF [PRÉFIXE] : lignes du journal en liste, préfixe retiré
+    local found; found=$(grep -E "$2" "$LOG" | sed -E 's/^[0-9:]{8} \[[A-Z]+\] +//' | sed "s/^${3:-}//" | sort -u)   # 2e sed : préfixe littéral
+    [[ -n $found ]] || return 0
+    echo; echo "**$1**"; echo
+    while IFS= read -r l; do echo "- $l"; done <<<"$found"
+  }
+  lines "Avertissements" '\[AVERT\]'
+  lines "Dépôts demandés mais absents de ce système" 'Dépôts inexistants ici' 'Dépôts inexistants ici (ignorés) : '
+  lines "Remarques" 'Remarque :' 'Remarque : '
+  echo
+} >"$SUMMARY"
+cat "$SUMMARY"
+
+(( ${#fail[@]} == 0 ))
