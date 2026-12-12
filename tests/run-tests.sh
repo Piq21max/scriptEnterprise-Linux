@@ -69,7 +69,7 @@ run() {
   local envs=(); while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
   local log="$WORK/$name.log"
   env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
-      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" \
+      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
       OSTREE_FLAG="$WORK/absent" CURL_DIRECT=ok "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$log" 2>&1 </dev/null
   check "$name" "$want" $? "$log"
 }
@@ -159,7 +159,8 @@ run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -
 echo "== Assistant interactif"
 log="$WORK/assistant.log"
 printf '\n%.0s' {1..80} | env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
-  OS_RELEASE="$HERE/os-release/rocky8" RPM_RHEL=8 SYSFS_PCI="$HERE/pci" OSTREE_FLAG="$WORK/absent" \
+  OS_RELEASE="$HERE/os-release/rocky8" RPM_RHEL=8 SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" \
+  CONTAINER_FLAGS="$WORK/absent" OSTREE_FLAG="$WORK/absent" \
   CURL_DIRECT=ok bash "$SCRIPT" -n -i >"$log" 2>&1
 check assistant 0 $? "$log"
 

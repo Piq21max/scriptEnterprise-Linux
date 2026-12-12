@@ -64,9 +64,11 @@ TEST_URL="https://dl.fedoraproject.org/pub/epel/"              # sert à tester 
 COCKPIT_PKGS=(cockpit cockpit-storaged cockpit-packagekit)
 # Paquets communs supplémentaires, ex. (bash-completion vim-enhanced tmux git)
 EXTRA_PKGS=()
+# Codecs multimédia d'Enterprise Linux (AppStream, EPEL, RPM Fusion) ; Fedora suit sa
+# propre procédure (do_multimedia_fedora). Les paquets « -extras » n'existent que sur
+# Fedora : absents des dépôts EL 8 à 10, vérifié par l'installation réelle en CI.
 MULTIMEDIA_PKGS=(
-  gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-good-extras
-  gstreamer1-plugins-bad-free gstreamer1-plugins-bad-free-extras
+  gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free
   gstreamer1-plugins-ugly-free gstreamer1-plugins-bad-freeworld
   gstreamer1-plugins-ugly gstreamer1-libav gstreamer1-plugin-mpg123 libdvdcss
 )
@@ -112,13 +114,14 @@ INTERACTIVE=$U
 DRY_RUN=0
 
 # ------------------------------ État interne ---------------------------------
-# OS_RELEASE, OSTREE_FLAG, SYSFS_PCI et SYSFS_DMI peuvent être surchargés par
-# l'environnement pour tester le script en simulant un autre système.
+# OS_RELEASE, OSTREE_FLAG, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
+# surchargés par l'environnement pour tester le script en simulant un autre système.
 readonly SCRIPT_NAME=${0##*/}
 readonly OS_RELEASE=${OS_RELEASE:-/etc/os-release}
 readonly OSTREE_FLAG=${OSTREE_FLAG:-/run/ostree-booted}
 readonly SYSFS_PCI=${SYSFS_PCI:-/sys/bus/pci/devices}
 readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}      # fabricant et modèle (hyperviseur)
+readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}   # témoins d'un conteneur
 readonly MS_KEY=https://packages.microsoft.com/keys/microsoft.asc
 # Catalogue des applications et dépôts complémentaires (proposés selon le système)
 readonly APP_KEYS=(chrome edge brave vscode intune office remmina vlc keepassxc nvidia
@@ -832,8 +835,11 @@ detect_virt() {
     esac
   fi
   HYPERVISOR=$v; [[ -n $v ]] && IS_VM=1
-  if systemd-detect-virt -q --container 2>/dev/null || [[ -e /run/.containerenv || -e /.dockerenv ]]; then
-    IS_CONTAINER=1
+  local f flags
+  IFS=: read -r -a flags <<<"$CONTAINER_FLAGS"
+  systemd-detect-virt -q --container 2>/dev/null && IS_CONTAINER=1
+  for f in "${flags[@]}"; do [[ -e $f ]] && IS_CONTAINER=1; done
+  if (( IS_CONTAINER )); then
     note "Conteneur détecté : services activés sans démarrage ; firmware et outils invité ignorés."
   fi
   return 0

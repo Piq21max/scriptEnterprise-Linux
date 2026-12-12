@@ -64,7 +64,9 @@ esac
 sys=$(grep -m1 '^  Système ' "$LOG" | sed 's/^  Système *//')
 [[ $sys == *"($EXPECT,"* ]] || fail+=("système détecté « $sys », attendu « $EXPECT »")
 [[ $sys == *", $PM)"* ]]    || fail+=("gestionnaire détecté « $sys », attendu « $PM »")
-errs=$(grep -E 'command not found|commande introuvable|syntax error|erreur de syntaxe|unbound variable|: ligne [0-9]+ ?:|: line [0-9]+:' "$LOG")
+# Erreurs bash du script lui-même (pas celles des scriptlets des paquets installés,
+# qui citent /var/tmp/rpm-tmp.* et dépendent du conteneur)
+errs=$(grep -E 'ConfigEL\.sh: (line|ligne) [0-9]+|readonly variable|unbound variable' "$LOG")
 [[ -z $errs ]] || fail+=("erreurs bash dans la sortie")
 # Cohérence : un dépôt que le script déclare absent ne doit pas être connu de dnf
 known=$(dnf -q repolist --all 2>/dev/null | awk '$1 != "repo" { print $1 }')

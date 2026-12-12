@@ -19,6 +19,7 @@ Le script lit trois chemins qui peuvent être remplacés par l'environnement :
 | `SYSFS_PCI` | `/sys/bus/pci/devices` | `pci/` : une carte Intel et une carte NVIDIA factices |
 | `OSTREE_FLAG` | `/run/ostree-booted` | présent = système immuable (refusé) |
 | `SYSFS_DMI` | `/sys/class/dmi/id` | fabricant et modèle (repli de la détection d'hyperviseur) ; absent dans les tests |
+| `CONTAINER_FLAGS` | `/run/.containerenv:/.dockerenv` | fichiers témoins d'un conteneur ; absents dans les tests (qui peuvent eux-mêmes tourner en conteneur) |
 
 Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `curl`, `systemctl`, `subscription-manager`, `firewall-cmd`, `flatpak`, `fwupdmgr`…) affichent l'appel reçu et renvoient une réponse plausible. Pour Fedora 41 et suivantes, `stubs-dnf5/dnf5` est placé devant, avec un lien `dnf -> dnf5` recréé à chaque lancement (c'est ainsi que le script reconnaît dnf5).
 
