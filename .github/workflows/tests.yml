@@ -21,7 +21,7 @@ jobs:
     env:
       SHELLCHECK_VERSION: v0.11.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Installer ShellCheck ${{ env.SHELLCHECK_VERSION }}
         run: |
@@ -39,7 +39,7 @@ jobs:
     name: bash 4.2 (CentOS 7)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # Les actions GitHub ne tournent pas dans CentOS 7 (glibc trop ancienne) :
       # le dépôt est extrait sur l'hôte puis monté dans le conteneur.
