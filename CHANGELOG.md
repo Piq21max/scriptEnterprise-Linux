@@ -23,6 +23,7 @@ Relecture intégrale du dépôt et documentation de l'architecture.
 ### Corrigé (trouvé par les nouveaux essais réels)
 - Un dépôt tiers injoignable (par exemple un éditeur qui ne publie plus pour EL7, ou une panne passagère) faisait échouer **toutes** les installations suivantes (CentOS 7, Oracle Linux 9 / 10, CentOS Stream 9 / 10). Désormais : les commandes du script ignorent un dépôt qui ne répond pas (`skip_if_unavailable`), chaque dépôt ajouté par le script est vérifié et désactivé avec un avertissement s'il est injoignable (sinon il casserait les prochaines mises à jour du système), et une installation qui échoue entièrement est retentée une fois avec des métadonnées rafraîchies.
 - Correctifs automatiques : le minuteur n'est plus activé quand le paquet n'a pas pu être installé (avertissement explicite).
+- PostgreSQL sur Oracle Linux et CentOS Stream : depuis septembre 2026, les dépôts PGDG suivent la version mineure de RHEL, que ces systèmes ne fournissent pas (adresse `rhel-9.-x86_64` introuvable) ; PGDG n'y est plus utilisé, le module PostgreSQL de la distribution est proposé à la place (EL8 / EL9), sinon une remarque explique pourquoi.
 - CentOS Stream 9 / 10 : dépôt `extras-common` (et non `extras`).
 - Oracle Linux : dépôts étendus selon la version (`ol8_kvm_appstream`, `ol9_kvm_utils` / `ol10_kvm_utils`, `MODRHCK` en 8 et 9 seulement).
 - Résumé des essais réels : extrait des messages d'erreur de yum / dnf pour diagnostiquer sans télécharger le journal.

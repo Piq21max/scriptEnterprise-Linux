@@ -108,6 +108,12 @@ echo "== Cas particuliers"
 run serveur   0 alma9    RPM_RHEL=9 TARGET=multi-user.target -- --profile server --no-apps
 run sans-net  0 alma9    RPM_RHEL=9 CURL_DIRECT=fail -- --no-apps
 run php-switch 0 alma9   RPM_RHEL=9 INSTALLED="php-common nodejs" -- --no-apps --php 8.4 --nodejs 22
+# PGDG ne publie plus pour Oracle Linux ni CentOS Stream : module de la distribution
+run pg-oracle  0 ol9     RPM_RHEL=9 -- --no-apps --postgresql 16
+expect pg-oracle 'module enable postgresql:16'
+expect pg-oracle 'pgdg-redhat-repo' absent
+run pg-rocky   0 rocky8  RPM_RHEL=8 -- --no-apps --postgresql 17
+expect pg-rocky 'pgdg-redhat-repo-latest'
 # Proxy avec identifiant + correctifs automatiques : 1 avertissement attendu (code 2)
 run proxy-id  2 rhel9    RPM_RHEL=9 PROXY_PASS='Exemple-2026' -- -p proxy.exemple.local:3128 --proxy-user jdoe --auto-security --no-apps
 if grep -q 'Exemple-2026' "$WORK/proxy-id.log"; then

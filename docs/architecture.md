@@ -64,7 +64,7 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 
 **Points forts**
 
-- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 59 contrôles simulés (dont l'absence de toute modification en mode `-n`).
+- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 64 contrôles simulés (dont l'absence de toute modification en mode `-n`).
 - Comportement prévisible : simulation sans root, relance sans effet de bord, code retour exploitable par Ansible ou un ordonnanceur.
 - Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés, consoles web restreintes par `--admin-source`, journal en `600`.
 

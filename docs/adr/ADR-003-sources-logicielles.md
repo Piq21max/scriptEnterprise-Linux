@@ -62,7 +62,7 @@ L'option A est la seule qui concilie sécurité (signature vérifiée par RPM) e
 
 - Plus simple : mettre à jour le poste ensuite ; auditer les sources (`dnf repolist`).
 - Plus difficile : suivre les changements d'URL ou de clé des éditeurs. Atténué depuis 8.5 : un dépôt d'éditeur qui ne répond pas pour la version du système (pas encore publiée, ou abandonnée comme souvent pour EL7) est désactivé automatiquement et signalé, au lieu de bloquer les mises à jour suivantes.
-- À revoir : chaque nouvelle version majeure de distribution (EL11, Fedora 46…).
+- À revoir : chaque nouvelle version majeure de distribution (EL11, Fedora 46…), et le périmètre de chaque éditeur : PGDG, par exemple, ne prend plus en charge Oracle Linux ni CentOS Stream depuis septembre 2026 (dépôts liés à la version mineure de RHEL) ; le script se rabat alors sur la version de la distribution.
 
 ## Actions
 

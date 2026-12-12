@@ -1685,8 +1685,20 @@ ver_node() {
 }
 # ver_postgresql : PostgreSQL N par le dépôt officiel PGDG (EL8+, Fedora) ; le module
 # de la distribution est désactivé sur EL8/9 ; l'initialisation reste manuelle.
+# Depuis 09/2026, les dépôts PGDG d'EL suivent la version mineure de RHEL, inconnue
+# d'Oracle Linux et de CentOS Stream (adresse « rhel-9.- ») : PGDG ne les prend plus
+# en charge, la version de la distribution est alors proposée (module sur EL8/9).
 ver_postgresql() {
   if (( EL == 7 )) || [[ $FAMILY == amzn ]]; then info "PostgreSQL (PGDG) : EL7 n'est plus pris en charge."; return 0; fi
+  if [[ $FAMILY == ol ]] || (( IS_STREAM )); then
+    if (( EL == 8 || EL == 9 )) && try "${PMC[@]}" module enable "postgresql:$PG_VER"; then
+      pkg_install postgresql-server postgresql-contrib
+      note "PostgreSQL $PG_VER (module de la distribution, PGDG ne publiant pas pour $OS_NAME) : initialiser avec postgresql-setup --initdb, puis systemctl enable --now postgresql."
+    else
+      note "PostgreSQL $PG_VER non installé : PGDG ne publie pas pour $OS_NAME, et la distribution ne le fournit pas en module ; voir dnf module list postgresql ou dnf search postgresql."
+    fi
+    return 0
+  fi
   local base=https://download.postgresql.org/pub/repos/yum/reporpms
   if [[ $FAMILY == fedora ]]; then
     ensure_release pgdg-fedora-repo "$base/F-$FEDORA_VER-$ARCH/pgdg-fedora-repo-latest.noarch.rpm"
