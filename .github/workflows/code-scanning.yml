@@ -5,6 +5,8 @@
 #  - CodeQL : sécurité et qualité des workflows GitHub Actions eux-mêmes
 #    (CodeQL ne sait pas analyser le bash, d'où ShellCheck).
 # Les versions archivées (historique/) ne sont pas analysées.
+# Actions épinglées par empreinte de commit (version en commentaire) : une étiquette
+# déplacée ne peut pas changer le code exécuté ; Dependabot les met à jour.
 name: Code scanning
 
 on:
@@ -30,7 +32,7 @@ jobs:
       # Somme publiée par GitHub pour shellcheck-v0.11.0.linux.x86_64.tar.xz
       SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -57,7 +59,7 @@ jobs:
       - name: Envoi vers Code scanning
         # Les demandes de fusion venant d'une copie (fork) n'ont pas le droit d'envoyer
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/shellcheck.sarif
           category: shellcheck
@@ -71,17 +73,17 @@ jobs:
       actions: read
       security-events: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Préparer CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: actions
           queries: security-and-quality
 
       - name: Analyser et envoyer les résultats
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:actions"
