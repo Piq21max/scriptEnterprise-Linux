@@ -1,24 +1,24 @@
 # ConfigEL et ConfigDEB – post-installation de Linux
 
-| Script | Systèmes | Version |
-|---|---|---|
-| [`ConfigEL.sh`](ConfigEL.sh) | famille Red Hat (paquets rpm) : Fedora, RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS… | 8.7 |
-| [`ConfigDEB.sh`](ConfigDEB.sh) | Debian, Ubuntu et dérivés (paquets deb) : **[documentation dédiée](docs/configdeb.md)** | 1.0 |
-
-La suite de cette page décrit `ConfigEL.sh` ; `ConfigDEB.sh` reprend les mêmes principes (assistant, `--yes`, simulation `-n`, journal, codes retour).
-
 [![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 [![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
 [![Debian et Ubuntu](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml)
 
-`ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, mises à jour pilotées (maintenant et automatiques ensuite) et, sur Fedora, passage à la version suivante.
+Deux scripts qui configurent une machine Linux fraîchement installée : dépôts, proxy, mises à jour (maintenant et automatiques ensuite), applications, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur.
 
-Il fonctionne avec un **assistant interactif** (7 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
+| Script | Systèmes | Version |
+|---|---|---|
+| [`ConfigEL.sh`](ConfigEL.sh) | famille Red Hat (rpm) : Fedora, RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS… | **8.7** |
+| [`ConfigDEB.sh`](ConfigDEB.sh) | Debian, Ubuntu et dérivés (deb), support par abonnement compris | **1.0** |
 
-> Version actuelle : **8.7** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
+Tous deux fonctionnent avec un **assistant interactif** (7 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur, un kickstart ou un preseed. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
+
+> Licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md) – [documentation détaillée de ConfigDEB](docs/configdeb.md)
 
 ## Systèmes pris en charge
+
+### ConfigEL.sh (rpm)
 
 | Famille | Versions | Gestionnaire de paquets |
 |---|---|---|
@@ -35,29 +35,42 @@ Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-rele
 
 **Systèmes en fin de vie** : les dépôts disparus des miroirs sont redirigés vers les archives (CentOS 7 / 8 / Stream 8 → `vault.centos.org`, Scientific Linux 7 → répertoire `obsolete`, EPEL 7 → `archives.fedoraproject.org`). Ces dépôts sont figés : prévoir la migration.
 
+### ConfigDEB.sh (deb)
+
+| Support en cours | Debian | Ubuntu |
+|---|---|---|
+| Gratuit | 12, 13 | 22.04, 24.04, 26.04 LTS et 26.10 |
+| Par abonnement | 9, 10, 11 (ELTS de Freexian) | 18.04, 20.04 (Ubuntu Pro) ; 14.04, 16.04 (Ubuntu Pro + option Legacy) |
+
+Le niveau de support est calculé à la date du jour ([dates de fin](docs/configdeb.md#versions-prises-en-charge)). L'abonnement n'est jamais activé sans demande (`--extended-support`). Les dérivés qui annoncent leur base (Linux Mint, LMDE, Pop!_OS…) sont acceptés mais non testés.
+
+**Refusés** : versions sans aucun support, Debian testing / unstable, Kali.
+
 ## Démarrage rapide
 
 ```bash
-curl -O https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/main/ConfigEL.sh
-chmod +x ConfigEL.sh
+S=ConfigEL.sh               # Fedora, RHEL, Alma, Rocky, Oracle Linux, CentOS...
+# S=ConfigDEB.sh            # Debian, Ubuntu
+curl -O "https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/main/$S"
+chmod +x "$S"
 
-./ConfigEL.sh -n            # 1. simulation : rien n'est modifié (possible sans root)
-sudo ./ConfigEL.sh          # 2. assistant interactif, puis exécution
+./"$S" -n                   # 1. simulation : rien n'est modifié (possible sans root)
+sudo ./"$S"                 # 2. assistant interactif, puis exécution
 ```
 
-Sans question, par exemple pour un serveur derrière un proxy :
+Sans question, par exemple pour un serveur derrière un proxy (mêmes options pour les deux scripts) :
 
 ```bash
-sudo ./ConfigEL.sh --yes --profile server -p proxy.exemple.local:8080 \
+sudo ./"$S" --yes --profile server -p proxy.exemple.local:8080 \
      --apps admin,fail2ban --upgrade security --auto-updates security \
      --auto-reboot when-needed --auto-time 03:30 --no-reboot
 ```
 
 Toujours essayer d'abord en simulation (`-n`), puis sur une machine virtuelle.
 
-## Ce que fait le script
+## Ce que font les scripts
 
-Dans l'ordre :
+Pour `ConfigEL.sh`, dans l'ordre (les différences de `ConfigDEB.sh` suivent) :
 
 1. **Proxy** : test de l'accès direct, proxy avec ou sans identifiant, liste « sans proxy », proxy permanent facultatif, fichier PAC pour GNOME / KDE.
 2. **Dépôts de la distribution** : CRB / PowerTools / optional, extras, dépôts étendus (HA, temps réel, SAP, SCL…) sur demande ; redirection des dépôts en fin de vie.
@@ -80,7 +93,22 @@ Dans l'ordre :
 
 Le script est **relançable** : ce qui est déjà en place est détecté et sauté.
 
+**`ConfigDEB.sh` suit le même déroulement**, avec les outils de Debian et d'Ubuntu :
+
+| Sujet | ConfigEL.sh | ConfigDEB.sh |
+|---|---|---|
+| Paquets | yum, dnf 4, dnf5 | apt |
+| Dépôts de la distribution | CRB, extras, EPEL | `contrib` / `non-free`, `universe` / `multiverse`, backports |
+| Dépôts tiers | Remi, RPM Fusion, Microsoft, éditeurs | Surý, NodeSource, PGDG, Microsoft, éditeurs ; une clé par dépôt |
+| Système ancien | archives CentOS, EPEL 7, Scientific Linux | `archive.debian.org`, ELTS, Ubuntu Pro |
+| Mises à jour automatiques | dnf-automatic, yum-cron | unattended-upgrades |
+| Pare-feu | firewalld | ufw (`--firewall enable` l'active, SSH autorisé d'abord) |
+| Contrôle d'accès | SELinux, jamais assoupli | AppArmor, jamais assoupli |
+| Version suivante | Fedora (`--fedora-upgrade`) | non proposé |
+
 ## Mises à jour
+
+### ConfigEL.sh
 
 | Quand | Option | Valeurs |
 |---|---|---|
@@ -92,9 +120,19 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 
 `dnf update -y && dnf upgrade -y` ne fait rien de plus que `dnf upgrade -y` : `update` est un alias d'`upgrade` (dnf 4 et dnf5), et sous yum les deux sont équivalents avec la configuration par défaut. CentOS Stream et CentOS 7 ne publient pas d'avis de sécurité : les modes `security` et `minimal` n'y installent rien (le script le signale). `--fedora-upgrade` impose une mise à jour complète préalable. Choix détaillés : [ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md).
 
+### ConfigDEB.sh
+
+Mêmes options, avec ces différences :
+
+- `--upgrade` : `full` (défaut, `dist-upgrade`) · `safe` (`upgrade`, sans ajout ni suppression de paquet) · `security` · `none` ;
+- `--auto-updates` : si elles sont déjà actives (cas par défaut d'Ubuntu), elles sont conservées sauf demande contraire (`--no-auto-updates`) ;
+- `--auto-reboot` : `never` (défaut) · `when-needed`.
+
+`apt update` ne fait que rafraîchir la liste des paquets ; c'est `apt upgrade` qui les installe.
+
 ## Options
 
-`./ConfigEL.sh --help` donne la liste complète. Les principales :
+`--help` donne la liste complète pour chaque script. Les principales de `ConfigEL.sh` :
 
 | Option | Rôle |
 |---|---|
@@ -112,11 +150,21 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 | `--auto-updates`, `--auto-security`, `--auto-reboot`, `--auto-time` | mises à jour automatiques ensuite |
 | `--reboot` / `--no-reboot` | redémarrage final si nécessaire |
 
+`ConfigDEB.sh` accepte les mêmes, sauf celles propres à Red Hat (`--fedora-upgrade`, `--extra-repos`, `--no-remi`, `--modules`, `--kernels`), et ajoute :
+
+| Option | Rôle |
+|---|---|
+| `--extended-support` | Ubuntu Pro (jeton : variable `UBUNTU_PRO_TOKEN` ou question masquée) ou ELTS de Freexian |
+| `--firewall keep\|enable` | laisser ufw dans son état, ou l'installer et l'activer |
+| `--no-components`, `--backports` | composants complémentaires, dépôt backports de Debian |
+| `--kernel hwe\|backports` | noyau récent (Ubuntu LTS, Debian) |
+| `--hold LISTE` | paquets à figer (`--versionlock` accepté) |
+
 Le mot de passe du proxy ne passe jamais en option (il serait visible dans `ps`) : variable `PROXY_PASS` ou question de l'assistant. Il est masqué dans l'affichage et dans le journal.
 
 ## Configuration
 
-En haut du script (section 1), les valeurs proposées par défaut, dont :
+En haut de chaque script (section 1), les valeurs proposées par défaut, dont :
 
 ```bash
 DEFAULT_PROXY=""   # ex. "http://proxy.exemple.local:8080" ; vide = aucun
@@ -125,16 +173,17 @@ DEFAULT_PAC=""     # fichier PAC proposé pour l'interface graphique ; vide = au
 
 ## Journal et codes retour
 
-- Journal : `/var/log/configel/configel-AAAAMMJJ-HHMMSS.log` (droits 600).
+- Journal (droits 600) : `/var/log/configel/configel-AAAAMMJJ-HHMMSS.log` ou `/var/log/configdeb/configdeb-AAAAMMJJ-HHMMSS.log`.
 - Codes retour : `0` = OK, `1` = erreur bloquante, `2` = terminé avec avertissements, `130` = interrompu (Ctrl+C).
 
 ## Tests
 
 ```bash
-tests/run-tests.sh
+tests/run-tests.sh         # ConfigEL.sh
+tests/run-tests-deb.sh     # ConfigDEB.sh, et code commun aux deux scripts
 ```
 
-Le banc de test lance le script en simulation sur une vingtaine de systèmes (Fedora 40 à 44, RHEL 7 / 9 / 10, Alma, Rocky, Oracle Linux, CentOS, Scientific Linux, Amazon Linux 2…), avec de fausses commandes `dnf`, `yum`, `rpm`, `curl`… Il vérifie aussi les refus, l'assistant et le masquage du mot de passe. Rien n'est installé ni modifié. Détails : [tests/README.md](tests/README.md).
+Le premier banc lance `ConfigEL.sh` en simulation sur une vingtaine de systèmes (Fedora 40 à 44, RHEL 7 / 9 / 10, Alma, Rocky, Oracle Linux, CentOS, Scientific Linux, Amazon Linux 2…), avec de fausses commandes `dnf`, `yum`, `rpm`, `curl`… Il vérifie aussi les refus, l'assistant et le masquage du mot de passe. Rien n'est installé ni modifié. Détails : [tests/README.md](tests/README.md).
 
 Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : analyse ShellCheck, banc de test complet, et le même banc sous bash 4.2 (CentOS 7) pour garantir la compatibilité avec EL7.
 
@@ -142,11 +191,13 @@ Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : a
 
 **Installation réelle** : un troisième workflow ([real-install.yml](.github/workflows/real-install.yml)) lance le script **sans simulation** dans ces mêmes images, plus CentOS 7 (EL7, yum, dépôts redirigés vers les archives), puis détruit les conteneurs. Les dépôts sont vraiment ajoutés et les paquets vraiment installés : le résumé de chaque système liste les paquets introuvables et les étapes en échec. Il tourne quand le script change, chaque dimanche, ou à la demande.
 
-Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible, et SELinux est désactivé. Ces parties sont vérifiées par le banc simulé ; un essai sur machine virtuelle reste nécessaire avant tout déploiement. Stratégie complète : [ADR-005](docs/adr/ADR-005-strategie-de-test.md).
+**Debian et Ubuntu** : un workflow dédié ([real-deb.yml](.github/workflows/real-deb.yml)) lance `ConfigDEB.sh` dans les 13 images officielles : simulation, installation réelle, puis relance. Il tourne quand le script change, chaque samedi, ou à la demande. Ubuntu Pro n'est pas testé (il faudrait un jeton).
+
+Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible, et SELinux comme AppArmor sont inactifs. Ces parties sont vérifiées par le banc simulé ; un essai sur machine virtuelle reste nécessaire avant tout déploiement. Stratégie complète : [ADR-005](docs/adr/ADR-005-strategie-de-test.md).
 
 ## Prérequis
 
-- bash 4.2 ou plus récent (celui d'EL7 suffit), coreutils, util-linux (`flock`), curl.
+- bash 4.2 ou plus récent (celui d'EL7 ou d'Ubuntu 14.04 suffit), coreutils, util-linux (`flock`), curl (`ConfigDEB.sh` l'installe s'il manque).
 - Droits root, sauf en simulation.
 
 ## Documentation
@@ -154,10 +205,16 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 - [CHANGELOG.md](CHANGELOG.md) : nouveautés et corrections de chaque version.
 - [docs/configdeb.md](docs/configdeb.md) : `ConfigDEB.sh` (Debian, Ubuntu), versions prises en charge et support par abonnement.
 - [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, structure du script, invariants, évaluation et limites connues.
-- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour).
+- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour, systèmes deb).
 - [CONTRIBUTING.md](CONTRIBUTING.md) : conventions, ajout d'une application ou d'un système, tests à lancer.
 
 ## Historique
+
+### ConfigDEB.sh
+
+- **1.0** – Première version : Debian 9 à 13 et Ubuntu 14.04 à 26.10, support par abonnement compris ([ADR-008](docs/adr/ADR-008-systemes-deb.md)).
+
+### ConfigEL.sh
 
 - **8.7** – Relecture intégrale : identifiants d'un proxy déjà enregistré masqués dans l'affichage et le journal ; à la relance, les mises à jour automatiques déjà actives sont conservées, ou vraiment désactivées avec `--no-auto-updates` ; adresses IPv4 mieux contrôlées ; dépôts Microsoft (Fedora) et ELRepo vérifiés comme les autres.
 - **8.6** – Pilotage complet des mises à jour : `--upgrade full|security|minimal|sync|none` (`--no-upgrade`), `--upgrade-exclude`, `--auto-updates no|check|download|security|all` (`--auto-security` conservée), `--auto-reboot`, `--auto-time` ; nouvelle étape « Mises à jour » dans l'assistant ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).
