@@ -1,7 +1,7 @@
 # Vérification sur de vrais systèmes : ConfigEL.sh est lancé en simulation (-n)
 # dans les images officielles de Rocky Linux, AlmaLinux, Oracle Linux, CentOS
-# Stream et Fedora, avec leurs vrais dépôts. Il détecte le vrai système, lit les vrais fichiers de dépôts et
-# interroge les vraies métadonnées, mais n'installe rien.
+# Stream et Fedora, avec leurs vrais dépôts. Il détecte le vrai système, lit les
+# vrais fichiers de dépôts et interroge les vraies métadonnées, mais n'installe rien.
 # Résultats : résumé par système sur la page de chaque exécution, journaux
 # complets téléchargeables (artefacts, 14 jours).
 # Lancé quand le script change, et chaque lundi : les dépôts évoluent aussi.

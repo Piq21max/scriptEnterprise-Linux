@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.6 - 12/2026                                     A exécuter en root
+#  Version 8.7 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
@@ -16,7 +16,7 @@
 #    -> répertoire « obsolete » ; EPEL 7 -> archives.fedoraproject.org).
 #
 #  Utilisation
-#    ./ConfigEL.sh                  assistant : 6 étapes de questions, puis exécution
+#    ./ConfigEL.sh                  assistant : 7 étapes de questions, puis exécution
 #    ./ConfigEL.sh --yes [options]  sans question (Ansible, ordonnanceur, kickstart)
 #    ./ConfigEL.sh -n [...]         simulation : affiche les actions sans rien modifier
 #                                   (possible sans root)
@@ -59,7 +59,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly SCRIPT_VERSION="8.6"   # pas « VERSION » : nom réservé par /etc/os-release
+readonly SCRIPT_VERSION="8.7"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -106,6 +106,7 @@ ADMIN_SOURCE=$U       # réseau autorisé pour les consoles web (Cockpit, Netdat
 UPGRADE_MODE=$U       # full | security | minimal | sync | none : mise à jour pendant l'exécution
 UPGRADE_EXCLUDE=$U    # paquets tenus à l'écart de cette mise à jour (virgules, motifs acceptés)
 AUTO_UPDATES=$U       # no | check | download | security | all : mises à jour automatiques ensuite
+                      # (keep, interne : déjà actives et rien de demandé, on n'y touche pas)
 AUTO_REBOOT=$U        # never | when-needed | when-changed (après une mise à jour automatique)
 AUTO_TIME=$U          # HH:MM : heure fixe du minuteur ; vide = heure de la distribution
 REBOOT=$U             # ask | no | yes
@@ -128,14 +129,15 @@ INTERACTIVE=$U
 DRY_RUN=0
 
 # ------------------------------ État interne ---------------------------------
-# OS_RELEASE, OSTREE_FLAG, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
-# surchargés par l'environnement pour tester le script en simulant un autre système.
+# OS_RELEASE, OSTREE_FLAG, SYSFS_PCI, SYSFS_DMI, CONTAINER_FLAGS et PM_CONF_FILES
+# peuvent être surchargés par l'environnement pour tester le script en simulant un autre système.
 readonly SCRIPT_NAME=${0##*/}
 readonly OS_RELEASE=${OS_RELEASE:-/etc/os-release}
 readonly OSTREE_FLAG=${OSTREE_FLAG:-/run/ostree-booted}
 readonly SYSFS_PCI=${SYSFS_PCI:-/sys/bus/pci/devices}
 readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}      # fabricant et modèle (hyperviseur)
 readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}   # témoins d'un conteneur
+readonly PM_CONF_FILES=${PM_CONF_FILES:-/etc/dnf/dnf.conf:/etc/yum.conf}   # proxy déjà enregistré
 readonly MS_KEY=https://packages.microsoft.com/keys/microsoft.asc
 # Catalogue des applications et dépôts complémentaires (proposés selon le système)
 readonly APP_KEYS=(chrome edge brave vscode intune office remmina vlc keepassxc nvidia
@@ -348,7 +350,7 @@ ini_set() {
     sed -i "/^\[$s\]/a $k = $v" "$f"
   else
     printf '\n[%s]\n%s = %s\n' "$s" "$k" "$v" >> "$f"
-  fi
+  fi || { warn "Impossible de modifier $f ([$s] $k = $v)"; return 1; }
 }
 # has_gpu 0x10de : une carte graphique (classe PCI 0x03) de ce fabricant est-elle présente ?
 has_gpu() {
@@ -364,12 +366,18 @@ has_gpu() {
 # que les dépôts actifs qu'il déclare répondent (repo_check).
 # ensure_release "<paquet(s) à vérifier>" <arguments de install...>
 ensure_release() {
-  local check=$1 p f ids=(); shift
+  local check=$1; shift
   # shellcheck disable=SC2086  # découpage voulu : plusieurs noms possibles
   if installed $check; then info "Déjà présent : $check"; return 0; fi
   run "${PMC[@]}" install "$@" || return 1
+  # shellcheck disable=SC2086
+  release_check $check
+}
+# release_check PAQUET... : vérifie les dépôts actifs déclarés par ces paquets.
+release_check() {
   (( DRY_RUN )) && return 0
-  for p in $check; do
+  local p f ids=()
+  for p in "$@"; do
     while read -r f; do
       [[ $f == *.repo ]] && mapfile -t -O "${#ids[@]}" ids < <(repo_ids_in "$f")
     done < <(rpm -ql "$p" 2>/dev/null)
@@ -422,6 +430,11 @@ svc_enable() {
   fi
   if (( DRY_RUN )) || systemd_running; then run systemctl enable --now "$@"
   else run systemctl enable "$@" && SVC_DEFERRED+=("$@"); fi
+}
+# svc_disable UNITÉ... : arrête et désactive (désactive seulement sans systemd actif).
+svc_disable() {
+  if (( DRY_RUN )) || systemd_running; then run systemctl disable --now "$@"
+  else run systemctl disable "$@"; fi
 }
 # svc_start UNITÉ... : démarre des services « statiques » (lancés par udev au démarrage,
 # comme les agents QEMU et Hyper-V) : rien à activer, seulement à démarrer maintenant.
@@ -522,10 +535,18 @@ fedora_state() {
 }
 # saved_proxy : proxy enregistré dans la configuration de dnf / yum (vide si aucun).
 saved_proxy() {
-  local p
-  p=$(sed -n 's/^[[:space:]]*proxy[[:space:]]*=[[:space:]]*//p' /etc/dnf/dnf.conf /etc/yum.conf 2>/dev/null | head -n 1)
+  local p files
+  IFS=: read -r -a files <<<"$PM_CONF_FILES"
+  p=$(sed -n 's/^[[:space:]]*proxy[[:space:]]*=[[:space:]]*//p' "${files[@]}" 2>/dev/null | head -n 1)
   [[ $p == _none_ ]] && p=""
   printf '%s' "$p"
+}
+# hide_cred URL : URL affichable, « identifiant:mot de passe@ » éventuel masqué.
+hide_cred() {
+  local s=""
+  [[ $1 == *@* ]] || { printf '%s' "$1"; return; }
+  [[ $1 == *://* ]] && s="${1%%://*}://"
+  printf '%s***@%s' "$s" "${1##*@}"
 }
 # suggest_proxy : proxy proposé par l'assistant : variables d'environnement, puis
 # dnf.conf / yum.conf, sinon DEFAULT_PROXY (identifiants retirés).
@@ -548,7 +569,9 @@ valid_proxy() {
 }
 # valid_cidr : réseau IPv4 ou IPv6, masque facultatif
 valid_cidr() {
-  local re4='^([0-9]{1,3}\.){3}[0-9]{1,3}(/([0-9]|[12][0-9]|3[0-2]))?$' re6='^[0-9A-Fa-f:]+(/[0-9]{1,3})?$'
+  local o='(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])' re4 re6
+  re4="^($o\\.){3}$o(/([0-9]|[12][0-9]|3[0-2]))?\$"
+  re6='^[0-9A-Fa-f:]+(/([0-9]{1,2}|1[01][0-9]|12[0-8]))?$'
   [[ -z $1 || $1 =~ $re4 ]] && return 0
   [[ $1 == *:* && $1 =~ $re6 ]] && return 0
   echo "  Format attendu : 192.168.1.0/24 (vide = pas de restriction)"; return 1
@@ -662,6 +685,7 @@ upgrade_label() {
 auto_label() {
   case $1 in
     no)       echo "non" ;;
+    keep)     echo "déjà actives, réglages inchangés" ;;
     check)    echo "vérifier et signaler" ;;
     download) echo "télécharger sans installer" ;;
     security) echo "installer les correctifs de sécurité" ;;
@@ -721,7 +745,8 @@ Mises à jour
       --upgrade-exclude LISTE   Paquets tenus à l'écart de cette mise à jour, ex. kernel*,nvidia*
       --auto-updates MODE  Ensuite, chaque jour (dnf-automatic / yum-cron) : no (défaut) |
                            check (signaler) | download (télécharger) | security | all
-                           --auto-security = --auto-updates security
+                           --auto-security = --auto-updates security ; « no » donné
+                           explicitement désactive celles déjà en place
       --auto-reboot MODE   never (défaut) | when-needed | when-changed (dnf5, dnf >= 4.16)
       --auto-time HH:MM    Heure fixe des mises à jour automatiques (systemd)
       Remarque : « dnf update » est un alias de « dnf upgrade » ; les enchaîner ne fait rien de plus.
@@ -814,7 +839,7 @@ parse_args() {
   case $UPGRADE_MODE in "$U"|full|security|minimal|sync|none) ;; *) die "Mise à jour invalide : $UPGRADE_MODE (full, security, minimal, sync ou none)" ;; esac
   case $AUTO_UPDATES in "$U"|no|check|download|security|all) ;; *) die "Mises à jour automatiques invalides : $AUTO_UPDATES (no, check, download, security ou all)" ;; esac
   case $AUTO_REBOOT in "$U"|never|when-needed|when-changed) ;; *) die "Redémarrage automatique invalide : $AUTO_REBOOT (never, when-needed ou when-changed)" ;; esac
-  if ! is_unset PROXY_URL && [[ -n $PROXY_URL ]]; then valid_proxy "$PROXY_URL" >/dev/null || die "Proxy invalide : $PROXY_URL"; fi
+  if ! is_unset PROXY_URL && [[ -n $PROXY_URL ]]; then valid_proxy "$PROXY_URL" >/dev/null || die "Proxy invalide : $(hide_cred "$PROXY_URL") (hôte:port, sans identifiant : voir --proxy-user)"; fi
   if ! is_unset ADMIN_SOURCE; then valid_cidr "$ADMIN_SOURCE" >/dev/null || die "Réseau invalide : $ADMIN_SOURCE"; fi
   if ! is_unset PAC_URL; then valid_url "$PAC_URL" >/dev/null || die "URL PAC invalide : $PAC_URL"; fi
   if ! is_unset NO_PROXY_LIST; then valid_noproxy "$NO_PROXY_LIST" >/dev/null || die "Liste no_proxy invalide : $NO_PROXY_LIST"; fi
@@ -968,7 +993,7 @@ detect_virt() {
 }
 
 # ======================== 11. ASSISTANT INTERACTIF ===========================
-# Six étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
+# Sept étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
 # modifié sur la machine avant la confirmation qui suit le récapitulatif.
 # title TEXTE : titre d'une étape de l'assistant
 title() { printf '\n%s== %s ==%s\n' "$BOLD" "$*" "$NORM"; }
@@ -1181,6 +1206,9 @@ wizard_versions() {
 
 # Étape 6 : mises à jour, maintenant (dnf upgrade) et ensuite (dnf-automatic / yum-cron).
 wizard_updates() {
+  if [[ $FAMILY == fedora && $FEDORA_TARGET != 0 && $FEDORA_TARGET != "$U" ]]; then
+    echo "  Mise à niveau de Fedora choisie : mise à jour complète préalable."; UPGRADE_MODE=full
+  fi
   if is_unset UPGRADE_MODE; then
     ask_menu UPGRADE_MODE "Mise à jour du système pendant la configuration :" 1 \
       "full|Complète : tous les paquets (recommandé)" \
@@ -1193,7 +1221,9 @@ wizard_updates() {
     ask_text UPGRADE_EXCLUDE "Paquets à tenir à l'écart de cette mise à jour (ex. kernel*, Entrée = aucun)" "" valid_list
   fi
   if is_unset AUTO_UPDATES; then
-    ask_menu AUTO_UPDATES "Mises à jour automatiques ensuite, chaque jour ($AUTOSEC_PKG) :" 1 \
+    local cur=()
+    auto_active && cur=("keep|Déjà actives : ne rien changer")
+    ask_menu AUTO_UPDATES "Mises à jour automatiques ensuite, chaque jour ($AUTOSEC_PKG) :" 1 "${cur[@]}" \
       "no|Aucune" \
       "check|Vérifier et signaler seulement" \
       "download|Télécharger sans installer" \
@@ -1208,7 +1238,7 @@ wizard_updates() {
         "when-changed|Après toute mise à jour"
     fi
   fi
-  if [[ $AUTO_UPDATES != no && $PM != yum ]] && is_unset AUTO_TIME; then
+  if [[ $AUTO_UPDATES != no && $AUTO_UPDATES != keep && $PM != yum ]] && is_unset AUTO_TIME; then
     ask_text AUTO_TIME "Heure des mises à jour automatiques (HH:MM, Entrée = vers 6 h)" "" valid_time
   fi
   return 0
@@ -1290,10 +1320,13 @@ apply_defaults() {
   is_unset UPGRADE_MODE      && UPGRADE_MODE=full
   is_unset UPGRADE_EXCLUDE   && UPGRADE_EXCLUDE=""
   [[ $UPGRADE_MODE == none ]] && UPGRADE_EXCLUDE=""
-  is_unset AUTO_UPDATES      && AUTO_UPDATES=no
+  if is_unset AUTO_UPDATES; then AUTO_UPDATES=no; auto_active && AUTO_UPDATES=keep; fi
   is_unset AUTO_REBOOT       && AUTO_REBOOT=never
   is_unset AUTO_TIME         && AUTO_TIME=""
-  if [[ $AUTO_UPDATES == no ]]; then AUTO_REBOOT=never; AUTO_TIME=""; fi
+  if [[ $AUTO_UPDATES == no || $AUTO_UPDATES == keep ]]; then
+    [[ $AUTO_REBOOT == never && -z $AUTO_TIME ]] || note "--auto-reboot et --auto-time ignorés : préciser aussi --auto-updates."
+    AUTO_REBOOT=never; AUTO_TIME=""
+  fi
   if [[ $AUTO_REBOOT != never && $AUTO_UPDATES != security && $AUTO_UPDATES != all ]]; then
     note "--auto-reboot ignoré : rien n'est installé automatiquement en mode « $AUTO_UPDATES »."; AUTO_REBOOT=never
   fi
@@ -1364,7 +1397,7 @@ recap() {
   row "Versions" "$(versions_summary)"
   row "Mise à jour maintenant" "$(upgrade_label "$UPGRADE_MODE")${UPGRADE_EXCLUDE:+ (sauf $UPGRADE_EXCLUDE)}"
   local auto; auto=$(auto_label "$AUTO_UPDATES")
-  if [[ $AUTO_UPDATES != no ]]; then
+  if [[ $AUTO_UPDATES != no && $AUTO_UPDATES != keep ]]; then
     auto+=", ${AUTO_TIME:-vers 6 h}"
     [[ $AUTO_UPDATES == security || $AUTO_UPDATES == all ]] && auto+=", redémarrage : $(auto_reboot_label "$AUTO_REBOOT")"
   fi
@@ -1374,7 +1407,7 @@ recap() {
   for n in "${NOTICES[@]}"; do printf '  ! %s\n' "$n"; done
 }
 
-# wizard : enchaîne les six étapes, applique les valeurs par défaut, affiche le
+# wizard : enchaîne les sept étapes, applique les valeurs par défaut, affiche le
 # récapitulatif et demande confirmation (sinon sortie sans rien modifier).
 wizard() {
   local go
@@ -1599,6 +1632,7 @@ app_elrepo() {
   installed elrepo-release && { info "Déjà présent : elrepo-release"; return 0; }
   if pm_available elrepo-release; then run "${PMC[@]}" install elrepo-release     # extras Rocky / Alma
   else run "${PMC[@]}" install "https://www.elrepo.org/elrepo-release-$EL.el$EL.elrepo.noarch.rpm"; fi
+  installed elrepo-release && release_check elrepo-release
   info "ELRepo : noyaux récents disponibles dans le dépôt elrepo-kernel (désactivé par défaut)."
   [[ $FAMILY == ol ]] && note "ELRepo sur Oracle Linux : ses pilotes visent le noyau RHCK, pas le noyau UEK."
 }
@@ -1935,7 +1969,7 @@ do_proxy() {
     unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
     if [[ -n $saved ]]; then            # proxy enregistré (peut-être disparu) : neutralisé ici
       if [[ $PM == yum ]]; then PMC+=(--setopt=proxy=_none_); else PMC+=(--setopt=proxy=); fi
-      note "Proxy $saved enregistré dans $PM_CONF : ignoré pendant le script ; le retirer de ce fichier s'il n'existe plus."
+      note "Proxy $(hide_cred "$saved") enregistré dans $PM_CONF : ignoré pendant le script ; le retirer de ce fichier s'il n'existe plus."
     fi
     info "Aucun proxy."; return 0
   fi
@@ -1946,7 +1980,7 @@ do_proxy() {
   if [[ -z $PROXY_USER ]]; then
     PMC+=(--setopt="proxy=$PROXY_URL")      # prime sur un proxy enregistré dans PM_CONF
   elif [[ -n $saved && $saved != "$PROXY_URL" ]]; then   # identifiant : variables d'environnement seules
-    note "$PM_CONF contient le proxy $saved, qui prime sur $PROXY_URL pour $PM : le corriger si des téléchargements échouent."
+    note "$PM_CONF contient le proxy $(hide_cred "$saved"), qui prime sur $PROXY_URL pour $PM : le corriger si des téléchargements échouent."
   fi
   if [[ $FAMILY == rhel ]]; then
     SM_PROXY=(--proxy="$hp")
@@ -2166,7 +2200,8 @@ do_thirdparty() {
       if installed packages-microsoft-prod; then info "Déjà présent : packages-microsoft-prod"
       elif ! try "${PMC[@]}" install "$ms/fedora/$FEDORA_VER/packages-microsoft-prod.rpm"; then
         info "Pas de configuration Microsoft pour Fedora $FEDORA_VER : celle de RHEL 9 est utilisée."
-        run "${PMC[@]}" install "$ms/rhel/9/packages-microsoft-prod.rpm"
+        run "${PMC[@]}" install "$ms/rhel/9/packages-microsoft-prod.rpm" && release_check packages-microsoft-prod
+      else release_check packages-microsoft-prod
       fi
     fi
     if rpmfusion_needed; then
@@ -2234,7 +2269,7 @@ do_packages() {
   local p=("${EXTRA_PKGS[@]}")
   (( ENABLE_COCKPIT ))    && p+=("${COCKPIT_PKGS[@]}")
   [[ $FIRMWARE != no ]]   && p+=(fwupd)
-  [[ $AUTO_UPDATES != no ]] && p+=("$AUTOSEC_PKG")
+  [[ $AUTO_UPDATES != no && $AUTO_UPDATES != keep ]] && p+=("$AUTOSEC_PKG")
   (( ENABLE_FLATPAK ))    && p+=(flatpak)
   [[ $ENABLE_MULTIMEDIA == 1 && $FAMILY != fedora ]] && p+=("${MULTIMEDIA_PKGS[@]}")
   if (( ${#p[@]} )); then pkg_install "${p[@]}"; else info "Aucun paquet à installer."; fi
@@ -2405,8 +2440,18 @@ do_cockpit() {
 #   security : installer les correctifs de sécurité ; all : tout installer
 # AUTO_REBOOT règle le redémarrage (option « reboot » de dnf5 et de dnf >= 4.16,
 # détectée dans le fichier livré) ; AUTO_TIME fixe l'heure du minuteur systemd.
+#   no       : désactive celles déjà en place ; keep : n'y touche pas
 do_autoupdates() {
-  [[ $AUTO_UPDATES == no ]] && return 0
+  local dropin="/etc/systemd/system/$AUTOSEC_UNIT.d/configel.conf"
+  if [[ $AUTO_UPDATES == keep ]]; then
+    info "Mises à jour automatiques déjà actives ($AUTOSEC_UNIT) : inchangées (--no-auto-updates pour les désactiver)."; return 0
+  fi
+  if [[ $AUTO_UPDATES == no ]]; then
+    auto_active || return 0
+    step "Mises à jour automatiques : désactivation"
+    svc_disable "$AUTOSEC_UNIT"
+    return 0
+  fi
   step "Mises à jour automatiques : $(auto_label "$AUTO_UPDATES") ($AUTOSEC_PKG)"
   if (( ! DRY_RUN )) && ! installed "$AUTOSEC_PKG"; then
     warn "$AUTOSEC_PKG absent : mises à jour automatiques non activées."; return 0
@@ -2433,12 +2478,15 @@ do_autoupdates() {
       note "yum-cron suit cron.daily (anacron) : heure $AUTO_TIME non appliquée."
     else
       # Fichier complémentaire : l'heure remplace celle de la distribution, sans délai aléatoire
-      write_file "/etc/systemd/system/$AUTOSEC_UNIT.d/configel.conf" "[Timer]
+      write_file "$dropin" "[Timer]
 OnCalendar=
 OnCalendar=*-*-* $AUTO_TIME:00
 RandomizedDelaySec=0" 644
       if (( DRY_RUN )) || systemd_running; then run systemctl daemon-reload; fi
     fi
+  elif [[ -f $dropin ]]; then       # heure fixée par une exécution précédente, plus demandée
+    run rm -f "$dropin"
+    if (( DRY_RUN )) || systemd_running; then run systemctl daemon-reload; fi
   fi
   svc_enable "$AUTOSEC_UNIT"
   if [[ $PM != yum ]]; then
@@ -2450,6 +2498,9 @@ RandomizedDelaySec=0" 644
     warn "$AUTOSEC_PKG ne connaîtra pas le proxy : relancer avec --persist-proxy ou le configurer à la main."
   fi
 }
+
+# auto_active : les mises à jour automatiques sont-elles déjà activées ? (lecture seule)
+auto_active() { systemctl is-enabled -q "$AUTOSEC_UNIT" 2>/dev/null; }
 
 # auto_reboot_ok : l'outil de mises à jour automatiques sait-il redémarrer ?
 # dnf5 : oui ; dnf 4 : seulement si son fichier livré connaît « reboot » (4.16 et

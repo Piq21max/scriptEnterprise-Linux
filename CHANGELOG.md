@@ -2,6 +2,26 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
+## [8.7] – 22/12/2026
+
+Relecture intégrale du script, des tests, des workflows et de la documentation.
+
+### Sécurité
+- Un proxy déjà enregistré avec identifiants dans `dnf.conf` / `yum.conf` était affiché en clair, mot de passe compris, à l'écran et dans le journal (droits 600). Les identifiants sont désormais masqués, y compris dans le message de refus de `--proxy`. Si ce cas vous concerne, supprimez les anciens journaux de `/var/log/configel/`.
+
+### Corrigé
+- Relance : les mises à jour automatiques déjà actives étaient annoncées « non » alors qu'elles restaient en place. Elles sont maintenant signalées et conservées ; `--auto-updates no` ou `--no-auto-updates` les désactive vraiment.
+- Relance sans `--auto-time` : l'heure fixée par une exécution précédente restait en vigueur malgré le récapitulatif.
+- `--auto-time` ou `--auto-reboot` sans `--auto-updates` : ignorés sans message, désormais signalés.
+- `--admin-source` : adresses IPv4 et masques IPv6 impossibles (ex. `10.0.0.999`) refusés.
+- Dépôts Microsoft sur Fedora et ELRepo : vérifiés après ajout, comme les autres dépôts tiers.
+- Échec d'écriture dans un fichier de configuration (`ini_set`) signalé.
+- Assistant : la question sur la mise à jour n'est plus posée quand un passage à la Fedora suivante est choisi (elle est alors toujours complète).
+- Documentation : « 6 étapes » corrigé en 7, option `--no-auto-updates` documentée.
+
+### Tests
+- 15 contrôles ajoutés (113 au total) : proxy enregistré, IPv6, adresse invalide, relance des mises à jour automatiques.
+
 ## [8.6] – 12/12/2026
 
 Pilotage complet des mises à jour ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).

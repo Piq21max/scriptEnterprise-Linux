@@ -22,6 +22,7 @@ Le script lit trois chemins qui peuvent être remplacés par l'environnement :
 | `OSTREE_FLAG` | `/run/ostree-booted` | présent = système immuable (refusé) |
 | `SYSFS_DMI` | `/sys/class/dmi/id` | fabricant et modèle (repli de la détection d'hyperviseur) ; absent dans les tests |
 | `CONTAINER_FLAGS` | `/run/.containerenv:/.dockerenv` | fichiers témoins d'un conteneur ; absents dans les tests (qui peuvent eux-mêmes tourner en conteneur) |
+| `PM_CONF_FILES` | `/etc/dnf/dnf.conf:/etc/yum.conf` | fichiers où chercher un proxy déjà enregistré |
 
 Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `curl`, `systemctl`, `subscription-manager`, `firewall-cmd`, `flatpak`, `fwupdmgr`…) affichent l'appel reçu et renvoient une réponse plausible. Pour Fedora 41 et suivantes, `stubs-dnf5/dnf5` est placé devant, avec un lien `dnf -> dnf5` recréé à chaque lancement (c'est ainsi que le script reconnaît dnf5).
 
@@ -45,6 +46,7 @@ Le `PATH` commence par `stubs/` : ces fausses commandes (`dnf`, `yum`, `rpm`, `c
 | `VIRT` | hyperviseur renvoyé par `systemd-detect-virt` (`kvm`, `vmware`, `microsoft`, `oracle`, `xen`, `parallels`…) | `none` |
 | `CONTAINER` | `1` = conteneur | `0` |
 | `FIREWALLD` | `off` = firewalld arrêté (règles écrites avec `firewall-offline-cmd`) | `on` |
+| `AUTOUPD` | `on` = mises à jour automatiques déjà actives (relance) | `off` |
 
 ## Ajouter un cas
 

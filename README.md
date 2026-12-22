@@ -6,9 +6,9 @@
 
 `ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, mises à jour pilotées (maintenant et automatiques ensuite) et, sur Fedora, passage à la version suivante.
 
-Il fonctionne avec un **assistant interactif** (6 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
+Il fonctionne avec un **assistant interactif** (7 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur ou un kickstart. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
 
-> Version actuelle : **8.6** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
+> Version actuelle : **8.7** (décembre 2026) – licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md)
 
 ## Systèmes pris en charge
 
@@ -78,7 +78,7 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 |---|---|---|
 | Pendant l'exécution | `--upgrade MODE` (`--no-upgrade` = `none`) | `full` (défaut) : tous les paquets · `security` : correctifs de sécurité · `minimal` : versions les plus proches qui corrigent un avis publié · `sync` : `distro-sync` · `none` |
 | | `--upgrade-exclude LISTE` | paquets tenus à l'écart de **cette** mise à jour, ex. `kernel*,nvidia*` (blocage durable : `--versionlock`) |
-| Ensuite, chaque jour | `--auto-updates MODE` (`--auto-security` = `security`) | `no` (défaut) · `check` : signaler (`journalctl`) · `download` : télécharger · `security` · `all` |
+| Ensuite, chaque jour | `--auto-updates MODE` (`--auto-security` = `security`) | `no` (défaut ; donné explicitement, ou `--no-auto-updates`, il désactive celles déjà en place) · `check` : signaler (`journalctl`) · `download` : télécharger · `security` · `all` |
 | | `--auto-reboot MODE` | `never` (défaut) · `when-needed` (noyau, systemd…) · `when-changed` ; dnf5 et dnf 4.16 et après (EL10, Fedora), pas EL8 / EL9 ni EL7 |
 | | `--auto-time HH:MM` | heure fixe, sans délai aléatoire (défaut : vers 6 h) ; pas avec yum-cron (EL7) |
 
@@ -145,11 +145,12 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 
 - [CHANGELOG.md](CHANGELOG.md) : nouveautés et corrections de chaque version.
 - [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, structure du script, invariants, évaluation et limites connues.
-- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI).
+- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour).
 - [CONTRIBUTING.md](CONTRIBUTING.md) : conventions, ajout d'une application ou d'un système, tests à lancer.
 
 ## Historique
 
+- **8.7** – Relecture intégrale : identifiants d'un proxy déjà enregistré masqués dans l'affichage et le journal ; à la relance, les mises à jour automatiques déjà actives sont conservées, ou vraiment désactivées avec `--no-auto-updates` ; adresses IPv4 mieux contrôlées ; dépôts Microsoft (Fedora) et ELRepo vérifiés comme les autres.
 - **8.6** – Pilotage complet des mises à jour : `--upgrade full|security|minimal|sync|none` (`--no-upgrade`), `--upgrade-exclude`, `--auto-updates no|check|download|security|all` (`--auto-security` conservée), `--auto-reboot`, `--auto-time` ; nouvelle étape « Mises à jour » dans l'assistant ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).
 - **8.5** – Relecture intégrale du dépôt : décisions d'architecture documentées (ADR), vérifications réelles étendues à Oracle Linux 8 / 9 / 10, CentOS Stream 9 / 10 et CentOS 7 (EL7, yum). Correction trouvée grâce à elles : un dépôt tiers injoignable ne bloque plus les installations suivantes (il est ignoré, puis désactivé s'il a été ajouté par le script) ; nouvel essai automatique d'une installation en échec. Dépôts propres à CentOS Stream et Oracle Linux corrigés ; PostgreSQL y vient du module de la distribution (PGDG ne les prend plus en charge). Détail : [CHANGELOG.md](CHANGELOG.md).
 - **8.4** – Ouvertures nécessaires aux services installés : activation systemd (y compris sans systemd actif : chroot, kickstart, conteneur), pare-feu (en ligne ou hors ligne) limitable au réseau d'administration (`--admin-source`), contrôle des refus SELinux au bilan. Nouvelle application Netdata (dépôt officiel) ; Grafana démarré et ouvert. Outils d'intégration des hyperviseurs (KVM/QEMU, VMware, Hyper-V, VirtualBox, Xen, Parallels) détectés automatiquement (`--guest-tools`). Installation réelle vérifiée dans des conteneurs.
@@ -159,7 +160,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
 - **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
 
-Les versions intermédiaires (2.0 à 8.5) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
+Les versions intermédiaires (2.0 à 8.6) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Sécurité
 

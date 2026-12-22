@@ -51,6 +51,8 @@ Règles :
 4. Un redémarrage automatique que l'outil ne sait pas faire (dnf 4.14 et moins, yum-cron) est signalé, jamais simulé par une tâche maison.
 5. Les questions sur les mises à jour sont posées à chaque passage dans l'assistant (étape dédiée), pas seulement en mode « personnaliser ».
 
+6. À la relance (8.7), des mises à jour automatiques déjà actives ne sont pas modifiées si rien n'est demandé ; `--auto-updates no` donné explicitement les désactive.
+
 ## Options examinées
 
 ### Option A : réglages à valeurs nommées (retenue)

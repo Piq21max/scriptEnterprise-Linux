@@ -3,8 +3,8 @@
 #  tests/real-system.sh - ConfigEL.sh sur un VRAI système (conteneur jetable)
 # -----------------------------------------------------------------------------
 #  Lancé par les workflows « Systèmes réels » dans un conteneur officiel (Rocky,
-#  Alma, Oracle Linux, CentOS, Fedora...), en root. Contrairement à run-tests.sh, rien n'est simulé
-#  autour du script : vrai /etc/os-release, vrais rpm et dnf / dnf5, vrais
+#  Alma, Oracle Linux, CentOS, Fedora...), en root. Contrairement à run-tests.sh,
+#  rien n'est simulé autour du script : vrai /etc/os-release, vrai rpm, vrais
 #  fichiers de dépôts et vraies métadonnées téléchargées sur Internet (yum, dnf 4
 #  ou dnf5 selon le système).
 #    - mode simulation   : le script tourne avec -n, il n'installe rien ;

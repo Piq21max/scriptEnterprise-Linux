@@ -66,5 +66,5 @@ L'option A rend les services utilisables tout en gardant l'exposition sous contr
 ## Actions
 
 1. [x] `svc_enable`, `svc_start`, `fw_open`, `fw_apply`, rapport AVC dans `do_checks`.
-2. [x] Banc simulé : pare-feu en ligne, hors ligne, absent ; règles IPv4 et IPv6.
+2. [x] Banc simulé : pare-feu en ligne et hors ligne ; règles IPv4 et IPv6 (8.7). Pare-feu absent : cas des conteneurs réels.
 3. [ ] Vérifier ces chemins dans une vraie VM avec systemd, firewalld et SELinux actifs ([ADR-005](ADR-005-strategie-de-test.md)).

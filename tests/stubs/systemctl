@@ -4,6 +4,7 @@
 echo "    STUB> systemctl $*" >&2
 case " $* " in
   *" get-default "*) echo "${TARGET:-graphical.target}" ;;
+  *" is-enabled "*) [[ ${AUTOUPD:-off} == on ]] || exit 1 ;;   # mises à jour automatiques déjà actives ?
   *" is-active "*firewalld*) [[ ${FIREWALLD:-on} == on ]] || exit 3 ;;
 esac
 exit 0

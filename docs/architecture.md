@@ -55,16 +55,16 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 
 1. Un réglage vaut `__unset__` tant qu'il n'est pas choisi ; la priorité est toujours option > réponse > valeur par défaut.
 2. Aucune commande qui modifie le système n'est appelée directement : `run` (échec = avertissement), `try` (étape facultative), `write_file` (copie `.configel.bak` à la première modification).
-3. Le mot de passe du proxy n'est jamais écrit sur disque ni passé à `dnf` ; il est masqué dans le journal.
+3. Le mot de passe du proxy n'est jamais écrit sur disque ni passé à `dnf` ; il est masqué dans le journal, comme les identifiants d'un proxy déjà enregistré.
 4. Une étape qui ne s'applique pas ne fait rien et le dit ; elle n'arrête jamais le script.
 5. Le code retour résume l'exécution : 0 (OK), 1 (refus ou erreur bloquante), 2 (terminé avec avertissements), 130 (interruption).
 6. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
 
-## Évaluation (relecture de décembre 2026, versions 8.5 et 8.6)
+## Évaluation (relecture de décembre 2026, versions 8.5 à 8.7)
 
 **Points forts**
 
-- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 98 contrôles simulés (dont l'absence de toute modification en mode `-n`).
+- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 113 contrôles simulés (dont l'absence de toute modification en mode `-n`).
 - Comportement prévisible : simulation sans root, relance sans effet de bord, code retour exploitable par Ansible ou un ordonnanceur.
 - Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés, consoles web restreintes par `--admin-source`, journal en `600`.
 
@@ -72,7 +72,7 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 
 | Risque | Impact | Atténuation actuelle | Piste |
 |---|---|---|---|
-| Fichier de 2 300 lignes | Relecture longue, conflits de fusion | Sections numérotées, une fonction par application, tests | Découpage seulement si le script dépasse ~3 000 lignes ([ADR-001](adr/ADR-001-script-unique.md)) |
+| Fichier d'environ 2 700 lignes | Relecture longue, conflits de fusion | Sections numérotées, une fonction par application, tests | Découpage seulement si le script dépasse ~3 000 lignes ([ADR-001](adr/ADR-001-script-unique.md)) |
 | Conteneurs sans systemd, pare-feu ni hyperviseur | Services, ports et outils invité vérifiés seulement par les simulateurs | Banc simulé dédié (pare-feu hors ligne, VM, conteneur) | Test en vraie VM (runner avec KVM ou Vagrant) |
 | RHEL non testable en CI | Chemins `subscription-manager` vérifiés seulement en simulation | Cas simulés RHEL 7 à 10 | Test sur une VM RHEL de développement (abonnement gratuit) |
 | Dérive des dépôts tiers (URL, clés) | Échec d'une application | Exécutions hebdomadaires sur systèmes réels ; dépôt injoignable désactivé automatiquement | — |

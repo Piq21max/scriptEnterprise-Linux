@@ -32,7 +32,7 @@ DNF5_PATH="$WORK/dnf5bin:$HERE/stubs:/usr/bin:/bin"
 
 # Toutes les applications et options, pour parcourir le maximum de code
 # shellcheck disable=SC2054  # virgules voulues : ce sont des listes passées au script
-FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,gh,elrepo,admin,reseau,fail2ban
+FULL=(--apps chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban
       --groups development --php 8.3 --nodejs 22 --postgresql 17 --java 17,21 --python 3.12
       --kernel lt --kernels 3 --packages nginx,git --versionlock nginx --firmware check
       --extra-repos --auto-security --flatpaks com.slack.Slack --profile desktop --no-reboot)
@@ -121,6 +121,13 @@ if grep -q 'Exemple-2026' "$WORK/proxy-id.log"; then
 else
   PASS=$((PASS + 1)); echo "  OK     masquage     mot de passe absent de la sortie"
 fi
+# Proxy déjà enregistré AVEC identifiants dans dnf.conf : jamais affichés
+printf '[main]\nproxy=http://jdoe:Secret-2026@ancien.exemple.local:3128\n' >"$WORK/dnf.conf"
+run proxy-enreg 0 rhel9  RPM_RHEL=9 PM_CONF_FILES="$WORK/dnf.conf" -- --no-apps --no-proxy
+expect proxy-enreg 'Proxy http://\*\*\*@ancien\.exemple\.local:3128 enregistré'
+expect proxy-enreg 'Secret-2026' absent
+run proxy-refus 1 rhel9  RPM_RHEL=9 -- --no-apps -p 'http://jdoe:Secret-2026@proxy.exemple.local:3128'
+expect proxy-refus 'Secret-2026' absent
 
 echo "== Virtualisation : outils d'intégration"
 run vm-kvm      0 rocky8   RPM_RHEL=8 VIRT=kvm TARGET=multi-user.target -- --no-apps
@@ -151,6 +158,9 @@ run consoles    0 alma9    RPM_RHEL=9 -- --apps netdata,grafana --admin-source 1
 expect consoles 'source address=\\?"?10\.0\.0\.0/8\\?"? port port=\\?"?19999'
 expect consoles 'enable --now grafana-server'
 expect consoles 'service name=\\?"?cockpit'
+run consoles6   0 alma9    RPM_RHEL=9 -- --no-apps --admin-source 2001:db8::/32
+expect consoles6 'family=\\?"?ipv6\\?"? source address=\\?"?2001:db8::/32'
+run cidr-faux   1 alma9    RPM_RHEL=9 -- --no-apps --admin-source 10.0.0.999/8
 run fw-horsligne 0 alma9   RPM_RHEL=9 FIREWALLD=off -- --apps netdata
 expect fw-horsligne 'firewall-offline-cmd --zone=public --add-port=19999/tcp'
 expect fw-horsligne 'firewall-cmd --reload' absent
@@ -199,6 +209,14 @@ run auto-dl    0 rocky8   RPM_RHEL=8 -- --no-apps --auto-updates download --auto
 expect auto-dl 'apply_updates = no'
 expect auto-dl '--auto-reboot ignoré'
 run auto-time  1 alma9    RPM_RHEL=9 -- --auto-updates all --auto-time 25:00
+# Relance : déjà actives -> inchangées par défaut, désactivées si « no » est explicite
+run auto-garde 0 alma9    RPM_RHEL=9 AUTOUPD=on -- --no-apps
+expect auto-garde 'déjà actives'
+expect auto-garde 'dnf-automatic.timer$' absent
+run auto-stop  0 alma9    RPM_RHEL=9 AUTOUPD=on -- --no-apps --no-auto-updates
+expect auto-stop 'systemctl disable --now dnf-automatic.timer'
+run auto-seul  0 alma9    RPM_RHEL=9 -- --no-apps --auto-time 03:30
+expect auto-seul 'préciser aussi --auto-updates'
 
 echo "== Assistant interactif"
 log="$WORK/assistant.log"

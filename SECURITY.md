@@ -4,8 +4,8 @@
 
 | Version | Maintenue |
 |---|---|
-| 8.6 (`ConfigEL.sh` à la racine) | oui |
-| 8.5 et antérieures (`historique/`) | non – conservées pour mémoire |
+| 8.7 (`ConfigEL.sh` à la racine) | oui |
+| 8.6 et antérieures (`historique/`) | non – conservées pour mémoire |
 
 ## Signaler une vulnérabilité
 
@@ -31,7 +31,7 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
 - Il s'exécute en root : à lancer d'abord en simulation (`-n`), puis sur une machine virtuelle.
 - Les dépôts ajoutés sont signés (clé GPG importée depuis le site de l'éditeur, en HTTPS) et la vérification des signatures reste active.
   Exception, conforme à la documentation de RPM Fusion : sur Enterprise Linux, le paquet qui *déclare* les dépôts RPM Fusion est installé sans vérification de signature ; les paquets installés ensuite depuis ces dépôts sont, eux, vérifiés.
-- Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
+- Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Les identifiants d'un proxy déjà enregistré dans `dnf.conf` / `yum.conf` sont masqués aussi (depuis la 8.7 ; les journaux des versions antérieures peuvent les contenir). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
 - Consoles web : Cockpit demande un compte du système ; **Netdata n'a pas d'authentification** et Grafana démarre avec le compte `admin` / `admin` (changement imposé à la première connexion). Sans `--admin-source`, elles sont ouvertes à toute la zone du pare-feu : limitez-les au réseau d'administration.
 - SELinux n'est jamais désactivé ni assoupli (ni mode, ni booléen, ni module) : les refus survenus pendant l'exécution sont seulement signalés, avec la commande de diagnostic. Justification : [ADR-004](docs/adr/ADR-004-services-pare-feu-selinux.md).
 - Les saisies écrites dans des fichiers système (liste « sans proxy », URL du fichier PAC, listes de paquets) sont contrôlées.
