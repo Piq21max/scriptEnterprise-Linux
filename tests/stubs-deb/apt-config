@@ -1,0 +1,6 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+[[ ${AUTOUPD:-off} == on ]] && echo "APT::Periodic::Unattended-Upgrade \"1\";"
+[[ -n $APT_PROXY ]] && echo "Acquire::http::Proxy \"$APT_PROXY\";"
+exit 0

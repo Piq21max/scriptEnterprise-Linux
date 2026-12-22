@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 26.10 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.10"
+VERSION="26.10 (stonking)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=stonking

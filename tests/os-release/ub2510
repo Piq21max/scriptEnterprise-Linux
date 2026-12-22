@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 25.10 LTS"
+NAME="Ubuntu"
+VERSION_ID="25.10"
+VERSION="25.10 (questing)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=questing

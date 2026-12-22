@@ -1,0 +1,4 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+if [[ $1 == --print-architecture ]]; then echo "${DEB_ARCH:-amd64}"; else echo "    STUB> dpkg $*" >&2; fi

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+[[ $1 == status ]] && { [[ ${PRO:-off} == on ]] && echo "{\"attached\": true}" || echo "{\"attached\": false}"; exit 0; }
+echo "    STUB> pro $*" >&2

@@ -48,7 +48,7 @@ jobs:
       - name: Analyse et conversion au format SARIF
         run: |
           set +e
-          shellcheck -f json1 ConfigEL.sh tests/run-tests.sh tests/real-system.sh tests/stubs/* tests/stubs-dnf5/* > "$RUNNER_TEMP/shellcheck.json"
+          shellcheck -f json1 ConfigEL.sh ConfigDEB.sh tests/*.sh tests/stubs/* tests/stubs-dnf5/* tests/stubs-deb/* > "$RUNNER_TEMP/shellcheck.json"
           rc=$?
           set -e
           # 0 = rien à signaler, 1 = remarques trouvées ; au-delà, ShellCheck a échoué

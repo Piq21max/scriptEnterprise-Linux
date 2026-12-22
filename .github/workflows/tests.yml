@@ -43,10 +43,13 @@ jobs:
           shellcheck --version
 
       - name: Analyse des scripts de test
-        run: shellcheck tests/run-tests.sh tests/real-system.sh tests/stubs/* tests/stubs-dnf5/*
+        run: shellcheck tests/*.sh tests/stubs/* tests/stubs-dnf5/* tests/stubs-deb/*
 
       - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
         run: tests/run-tests.sh -v
+
+      - name: Banc de test de ConfigDEB.sh (et code commun aux deux scripts)
+        run: tests/run-tests-deb.sh
 
   bash-4-2:                 # identifiant sans point (règle de GitHub Actions)
     name: bash 4.2 (CentOS 7)

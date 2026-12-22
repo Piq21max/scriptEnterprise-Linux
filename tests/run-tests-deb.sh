@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  tests/run-tests-deb.sh - Banc de test de ConfigDEB.sh, en simulation (-n)
+#  Même principe que run-tests.sh : faux os-release, fausses commandes apt, dpkg...
+#  Code retour : 0 si tous les cas donnent le résultat attendu, 1 sinon.
+# =============================================================================
+set -o pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+SCRIPT="$HERE/../ConfigDEB.sh"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/configdeb-tests.XXXXXX") || exit 1
+trap 'rm -rf -- "$WORK"' EXIT
+mkdir -p "$WORK/apt/sources.list.d"
+PASS=0; FAIL=0
+ok() { PASS=$((PASS + 1)); echo "  OK     $1"; }
+ko() { FAIL=$((FAIL + 1)); echo "  ÉCHEC  $1"; }
+# run NOM CODE OS_RELEASE [VAR=valeur...] -- options
+run() {
+  local name=$1 want=$2 osr=$3 envs=() rc; shift 3
+  while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
+  env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$HERE/stubs-deb:$HERE/stubs:/usr/bin:/bin" TODAY=2026-12-22 FIREWALLD=off \
+    OS_RELEASE="$HERE/os-release/$osr" APT_DIR="$WORK/apt" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
+    "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$WORK/$name.log" 2>&1 </dev/null; rc=$?
+  if [[ $rc == "$want" ]] && ! grep -qE 'command not found|commande introuvable|syntax error|unbound variable|: (line|ligne) [0-9]+ ?:' "$WORK/$name.log"; then ok "$name (code $rc)"
+  else ko "$name (code $rc, attendu $want)"; tail -n 5 "$WORK/$name.log"; fi
+}
+expect() {   # expect NOM MOTIF [absent]
+  local found=""; grep -qE -- "$2" "$WORK/$1.log" && found=1
+  if [[ -n $3 ]]; then if [[ -z $found ]]; then ok "$1 : sans « $2 »"; else ko "$1 : ne devrait pas contenir « $2 »"; fi
+  elif [[ -n $found ]]; then ok "$1 : « $2 »"; else ko "$1 : devrait contenir « $2 »"; fi
+}
+FULL=(--apps "chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidia,podman,docker,hashicorp,grafana,netdata,gh,admin,reseau,fail2ban"
+      --groups "development,virtualization,security,server-tools" --php 8.3 --nodejs 22 --postgresql 17 --java "17,21" --python 3.12
+      --packages "nginx,git" --hold nginx --firmware check --backports --auto-updates security --auto-reboot when-needed --auto-time 00:15
+      --flatpaks slack --firewall enable --admin-source 10.0.0.0/8 --profile desktop --no-reboot)
+
+echo "== Analyse statique et code commun"
+if bash -n "$SCRIPT"; then ok "bash -n"; else ko "bash -n"; fi
+if command -v shellcheck >/dev/null; then if shellcheck "$SCRIPT"; then ok shellcheck; else ko shellcheck; fi; fi
+if "$HERE/check-common.sh"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+
+echo "== Toutes les versions maintenues, toutes les options"
+for v in deb9 deb10 deb11 deb12 deb13 ub1404 ub1604 ub1804 ub2004 ub2204 ub2404 ub2604 ub2610 mint22; do run "$v" 0 "$v" -- "${FULL[@]}"; done
+expect deb13 'Debian 13.*support|support standard jusqu'
+expect deb12 'Debian LTS \(gratuit\) jusqu.au 2028-06-30'
+expect deb11 'ELTS de Freexian .*2031-06-30'
+expect ub2004 'Ubuntu Pro / ESM .*2030-05-31'
+expect ub1604 'option Legacy .*2031-05-31'
+expect ub1604 'ne reçoit plus de correctifs gratuits'
+expect ub1604 'apt-get .*google-chrome' absent
+expect ub2404 'ufw allow from 10.0.0.0/8 to any port 9090 proto tcp'
+expect ub2404 'ufw --force enable'
+expect ub2404 'Intune'
+expect mint22 'traité comme ubuntu 24.04'
+
+echo "== Refus (code 1)"
+for v in deb8 ub2510 debtesting kali alma9; do run "refus-$v" 1 "$v" -- --no-apps; done
+expect refus-alma9 'ConfigEL.sh'
+run refus-perime 1 deb9 TODAY=2027-07-01 -- --no-apps
+run refus-app 1 deb13 -- --apps nimporte
+run refus-jeton 1 ub2004 UBUNTU_PRO_TOKEN='abc;id' -- --no-apps
+
+echo "== Support étendu"
+run elts 0 deb10 GONE="deb.debian.org/debian/dists/buster" -- --no-apps --extended-support
+expect elts 'archive\.debian\.org'
+expect elts 'deb.freexian.com/extended-lts/archive-key.gpg'
+run sans-elts 0 deb10 -- --no-apps
+expect sans-elts 'freexian.com/extended-lts' absent
+run pro 0 ub1804 UBUNTU_PRO_TOKEN=C1234567890abcdefghijklmn -- --no-apps
+expect pro 'pro attach --attach-config'
+expect pro 'C1234567890abcdefghijklmn' absent
+expect pro 'legacy' absent
+run legacy 0 ub1604 UBUNTU_PRO_TOKEN=C1234567890abcdefghijklmn -- --no-apps
+expect legacy 'enable esm-infra-legacy'
+run pro-deja 0 ub2004 PRO=on -- --no-apps
+expect pro-deja 'ne reçoit plus' absent
+run pro-sans 2 ub2004 -- --no-apps --extended-support
+expect pro-sans 'jeton absent'
+
+echo "== Mises à jour"
+run maj-non 0 deb13 -- --no-apps --no-upgrade
+expect maj-non 'dist-upgrade' absent
+run maj-safe 0 deb13 INSTALLED="linux-image-amd64 nginx" -- --no-apps --upgrade safe --upgrade-exclude 'linux-*'
+expect maj-safe 'apt-mark hold linux-image-amd64$'
+expect maj-safe 'apt-mark unhold linux-image-amd64|\[simulation\].* upgrade$'
+run auto-garde 0 ub2404 AUTOUPD=on -- --no-apps
+expect auto-garde 'déjà actives'
+run auto-non 0 ub2404 AUTOUPD=on -- --no-apps --no-auto-updates
+expect auto-non 'écriture de .*60configdeb-periodic'
+run auto-seul 0 ub2404 -- --no-apps --auto-time 03:30
+expect auto-seul 'préciser aussi --auto-updates'
+# Filtre des correctifs de sécurité, sur des lignes réelles de « apt-get -s dist-upgrade »
+# shellcheck disable=SC1090
+got=$(source <(grep '^sec_filter()' "$SCRIPT"); sec_filter <<'L' | paste -sd' '
+Inst openssl [3.0.2-0ubuntu1.18] (3.0.2-0ubuntu1.19 Ubuntu:22.04/jammy-updates, Ubuntu:22.04/jammy-security [amd64])
+Inst tzdata [2025a] (2025b Ubuntu:22.04/jammy-updates [all])
+Inst libc6 [2.36-9] (2.36-10 Debian-Security:12/oldstable-security [amd64])
+Inst bash [5.2] (5.2-1 Debian:12.9/oldstable [amd64])
+Inst curl [7.58] (7.58-esm1 UbuntuESM:18.04/bionic-infra-security [amd64])
+Conf openssl (3.0.2-0ubuntu1.19 Ubuntu:22.04/jammy-security [amd64])
+L
+)
+if [[ $got == "openssl libc6 curl" ]]; then ok "filtre de sécurité"; else ko "filtre de sécurité : $got"; fi
+
+echo "== Proxy, éditeurs, conteneur, assistant"
+run proxy-id 0 deb13 PROXY_PASS=Secret-2026 -- --no-apps -p proxy.exemple.local:3128 --proxy-user jdoe
+expect proxy-id 'Secret-2026' absent
+run proxy-vieux 0 deb13 APT_PROXY=http://jdoe:Secret-2026@vieux.exemple.local:3128 -- --no-apps --no-proxy
+expect proxy-vieux 'Secret-2026' absent
+expect proxy-vieux 'Acquire::http::Proxy=DIRECT'
+run editeur-absent 0 ub2610 GONE=download.docker.com -- --apps docker
+expect editeur-absent "docker : l'éditeur ne publie pas"
+run conteneur 0 deb13 CONTAINER=1 VIRT=kvm -- --no-apps --firewall enable
+expect conteneur 'ufw --force enable' absent
+expect conteneur 'qemu-guest-agent' absent
+run vm 0 ub2404 VIRT=vmware -- --no-apps
+expect vm 'open-vm-tools'
+for v in deb12 ub1804; do
+  printf '\n%.0s' {1..90} | env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$HERE/stubs-deb:$HERE/stubs:/usr/bin:/bin" TODAY=2026-12-22 FIREWALLD=off \
+    OS_RELEASE="$HERE/os-release/$v" APT_DIR="$WORK/apt" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
+    bash "$SCRIPT" -n -i >"$WORK/assistant-$v.log" 2>&1
+  rc=$?; if (( rc == 0 )) && grep -q '7/7' "$WORK/assistant-$v.log"; then ok "assistant $v"; else ko "assistant $v (code $rc)"; tail -n 5 "$WORK/assistant-$v.log"; fi
+done
+mut=$(grep -hE 'STUB> (apt-get|apt-mark|dpkg|ufw|add-apt-repository|gpg|pro|systemctl (enable|disable|start|stop|daemon-reload)|flatpak (install|update|remote-(add|modify)))' "$WORK"/*.log | grep -vE 'ufw status|--help' | sort -u)
+if [[ -z $mut ]]; then ok "simulation : aucun appel modifiant le système"; else ko "appels réels : $mut"; fi
+if [[ -z $(ls -A "$WORK/apt/sources.list.d") ]]; then ok "simulation : aucun fichier écrit"; else ko "fichiers écrits en simulation"; fi
+echo; echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
+(( FAIL == 0 ))

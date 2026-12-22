@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 20.04 LTS"
+NAME="Ubuntu"
+VERSION_ID="20.04"
+VERSION="20.04 (focal)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=focal
