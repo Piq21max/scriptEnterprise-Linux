@@ -1,0 +1,6 @@
+NAME="SLES"
+VERSION="16.1 (fichier de test)"
+ID="sles"
+ID_LIKE="suse"
+VERSION_ID="16.1"
+PRETTY_NAME="SUSE Linux Enterprise Server 16.1"

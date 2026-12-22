@@ -36,7 +36,7 @@ FULL=(--apps "chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidi
 echo "== Analyse statique et code commun"
 if bash -n "$SCRIPT"; then ok "bash -n"; else ko "bash -n"; fi
 if command -v shellcheck >/dev/null; then if shellcheck "$SCRIPT"; then ok shellcheck; else ko shellcheck; fi; fi
-if "$HERE/check-common.sh"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
+if "$HERE/../outils/commun.sh" --verifier; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
 echo "== Toutes les versions maintenues, toutes les options"
 for v in deb9 deb10 deb11 deb12 deb13 ub1404 ub1604 ub1804 ub2004 ub2204 ub2404 ub2604 ub2610 mint22; do run "$v" 0 "$v" -- "${FULL[@]}"; done

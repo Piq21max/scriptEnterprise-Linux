@@ -1,0 +1,6 @@
+NAME="SL-Micro"
+VERSION="6.2 (fichier de test)"
+ID="sl-micro"
+ID_LIKE="suse"
+VERSION_ID="6.2"
+PRETTY_NAME="SUSE Linux Micro 6.2"

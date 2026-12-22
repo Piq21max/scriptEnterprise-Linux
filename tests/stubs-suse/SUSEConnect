@@ -1,0 +1,4 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigSUSE.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+echo "    STUB> SUSEConnect $*" >&2

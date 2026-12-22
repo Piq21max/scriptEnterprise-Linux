@@ -1,0 +1,451 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  commun/fonctions.sh - Fonctions communes à ConfigEL.sh, ConfigDEB.sh et ConfigSUSE.sh
+#  Source unique : modifier ici, puis lancer outils/commun.sh, qui les recopie dans les
+#  scripts. Ce fichier ne s'exécute pas seul. Compatible bash 4.2 (EL7).
+# =============================================================================
+# shellcheck disable=SC2034,SC2154  # variables définies et utilisées par les scripts
+
+info() { printf '%(%T)T [INFO]   %s\n' -1 "$*"; }
+
+warn() { printf '%(%T)T [AVERT]  %s\n' -1 "$*" >&2; WARNINGS+=("$*"); }
+
+die()  { printf '%(%T)T [ERREUR] %s\n' -1 "$*" >&2; exit 1; }
+
+step() { printf '\n===== %s =====\n' "$*"; }
+
+note() { NOTICES+=("$*"); }                 # remarque importante, sans effet sur le code retour
+
+is_unset()  { [[ ${!1} == "$U" ]]; }                          # is_unset VAR : réglage pas encore choisi
+
+shown() {
+  local s="$*"
+  if [[ -n $PROXY_PASS ]]; then
+    s=${s//"--proxypassword=$PROXY_PASS"/--proxypassword=******}
+    (( ${#PROXY_PASS} >= 4 )) && s=${s//"$PROXY_PASS"/******}
+  fi
+  printf '%s' "$s"
+}
+
+run() {
+  if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
+  "$@"; local rc=$?
+  (( rc == 0 )) || warn "Échec (code $rc) : $(shown "$@")"
+  return $rc
+}
+
+try() {
+  if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
+  "$@"; local rc=$?
+  (( rc == 0 )) || info "Non abouti (code $rc) : $(shown "$@")"
+  return $rc
+}
+
+write_file() {
+  if (( DRY_RUN )); then info "[simulation] écriture de $1"; return 0; fi
+  mkdir -p "$(dirname "$1")" || { warn "Impossible de créer $(dirname "$1")"; return 1; }
+  [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
+  printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  [[ -n $3 ]] && chmod "$3" "$1"
+  return 0
+}
+
+has_gpu() {
+  local d v c
+  for d in "$SYSFS_PCI"/*; do
+    [[ -r $d/vendor && -r $d/class ]] || continue
+    read -r v < "$d/vendor"; read -r c < "$d/class"
+    [[ $v == "$1" && $c == 0x03* ]] && return 0
+  done
+  return 1
+}
+
+mktmp() { local f; f=$(mktemp) || return 1; TMP_FILES+=("$f"); printf -v "$1" '%s' "$f"; }
+
+systemd_running() { [[ -d /run/systemd/system ]]; }
+
+svc_enable() {
+  if (( ! DRY_RUN )) && ! command -v systemctl >/dev/null 2>&1; then
+    SVC_MANUAL+=("$@"); return 0                 # signalés une seule fois dans le bilan
+  fi
+  if (( DRY_RUN )) || systemd_running; then run systemctl enable --now "$@"
+  else run systemctl enable "$@" && SVC_DEFERRED+=("$@"); fi
+}
+
+svc_disable() {
+  if (( DRY_RUN )) || systemd_running; then run systemctl disable --now "$@"
+  else run systemctl disable "$@"; fi
+}
+
+svc_start() {
+  local u
+  if (( DRY_RUN )) || systemd_running; then for u in "$@"; do try systemctl start "$u"; done; fi
+  return 0
+}
+
+fw_init() {
+  [[ -n $FW_STATE ]] && return 0
+  if systemctl is-active -q firewalld 2>/dev/null; then
+    FW_STATE=online; FW_LIVE=1; FW_CMD=(firewall-cmd --permanent)
+    FW_ZONE=$(firewall-cmd --get-default-zone 2>/dev/null)
+  elif command -v firewall-offline-cmd >/dev/null 2>&1; then
+    FW_STATE=offline; FW_CMD=(firewall-offline-cmd)
+    FW_ZONE=$(firewall-offline-cmd --get-default-zone 2>/dev/null)
+    info "firewalld arrêté : règles écrites hors ligne, actives à son prochain démarrage."
+  else
+    FW_STATE=none
+  fi
+  FW_ZONE=${FW_ZONE:-public}
+  if [[ $FW_ZONE == FedoraWorkstation && -n $ADMIN_SOURCE ]]; then
+    note "Zone FedoraWorkstation : les ports 1025-65535 y sont déjà ouverts ; la limitation à $ADMIN_SOURCE ne vaut que pour les ports inférieurs (Cockpit) tant que cette zone reste par défaut."
+  fi
+}
+
+fw_apply() {
+  if (( FW_CHANGED && FW_LIVE )); then run firewall-cmd --reload; fi
+  FW_CHANGED=0
+}
+
+urlencode() {
+  local LC_ALL=C s=$1 i c n out=""
+  for (( i = 0; i < ${#s}; i++ )); do
+    c=${s:i:1}
+    case $c in
+      [A-Za-z0-9._~-]) out+=$c ;;
+      *) printf -v n '%d' "'$c"; printf -v c '%%%02X' $(( n & 255 )); out+=$c ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+cfg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+
+norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
+
+proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
+
+http_code() {
+  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  command -v curl >/dev/null 2>&1 || { echo 000; return; }
+  if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
+  if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
+    printf 'proxy-user = "%s"\n' "$(cfg_escape "$PROXY_USER:$PROXY_PASS")" | curl "${args[@]}" -K - "$1" 2>/dev/null
+  else
+    curl "${args[@]}" "$1" 2>/dev/null
+  fi
+}
+
+hide_cred() {
+  local s=""
+  [[ $1 == *@* ]] || { printf '%s' "$1"; return; }
+  [[ $1 == *://* ]] && s="${1%%://*}://"
+  printf '%s***@%s' "$s" "${1##*@}"
+}
+
+suggest_proxy() {
+  local p=${https_proxy:-${HTTPS_PROXY:-${http_proxy:-${HTTP_PROXY:-}}}}
+  [[ -n $p ]] || p=$(saved_proxy)
+  p=${p:-$DEFAULT_PROXY}
+  [[ $p == *@* ]] && p="${p%%://*}://${p##*@}"     # retire d'éventuels identifiants
+  printf '%s' "$p"
+}
+
+valid_proxy() {
+  local re='^(https?://)?([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):[0-9]{1,5}/?$'
+  [[ -z $1 || $1 =~ $re ]] && return 0
+  echo "  Format attendu : hôte:port ou http://hôte:port (ex. proxy.exemple.local:8080)"; return 1
+}
+
+valid_cidr() {
+  local o='(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])' re4 re6
+  re4="^($o\\.){3}$o(/([0-9]|[12][0-9]|3[0-2]))?\$"
+  re6='^[0-9A-Fa-f:]+(/([0-9]{1,2}|1[01][0-9]|12[0-8]))?$'
+  [[ -z $1 || $1 =~ $re4 ]] && return 0
+  [[ $1 == *:* && $1 =~ $re6 ]] && return 0
+  echo "  Format attendu : 192.168.1.0/24 (vide = pas de restriction)"; return 1
+}
+
+valid_num()     { [[ -z $1 || $1 =~ ^[0-9]{1,3}$ ]] || { echo "  Format attendu : un nombre (ex. 17)"; return 1; }; }
+
+valid_numlist() { [[ -z $1 || $1 =~ ^[0-9]{1,2}(,[0-9]{1,2})*$ ]] || { echo "  Format attendu : 17,21"; return 1; }; }
+
+valid_pylist()  { [[ -z $1 || $1 =~ ^3\.[0-9]{1,2}(,3\.[0-9]{1,2})*$ ]] || { echo "  Format attendu : 3.11,3.12"; return 1; }; }
+
+valid_time()    { [[ -z $1 || $1 =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "  Format attendu : HH:MM (ex. 03:30)"; return 1; }; }
+
+valid_noproxy() {
+  local re='^[][A-Za-z0-9.*:/_-]+(,[][A-Za-z0-9.*:/_-]+)*$'
+  [[ -z $1 || $1 =~ $re ]] && return 0
+  echo "  Format attendu : localhost,127.0.0.1,.exemple.local,10.0.0.0/8"; return 1
+}
+
+valid_list() {   # liste séparée par des virgules : paquets, groupes, identifiants Flatpak
+  local re='^[A-Za-z0-9^@][A-Za-z0-9_.+:*~@-]*(,[A-Za-z0-9^@][A-Za-z0-9_.+:*~@-]*)*$'
+  [[ -z $1 || $1 =~ $re ]] || { echo "  Format attendu : noms séparés par des virgules (ex. nginx,git-2.43*)"; return 1; }
+}
+
+valid_url() {
+  local re='^https?://[^][:space:]'"'"'"\\[]+$'
+  [[ -z $1 || $1 =~ $re ]] && return 0
+  echo "  Format attendu : http://... (« - » = aucun)"; return 1
+}
+
+ask_yn() {      # ask_yn VAR "Question" o|n
+  local rep hint="o/N"; [[ $3 == o ]] && hint="O/n"
+  while :; do
+    read -r -p "  $2 [$hint] " rep || die "Saisie interrompue."
+    rep=${rep,,}; rep=${rep:-$3}
+    case $rep in
+      o|oui|y|yes) printf -v "$1" 1; return 0 ;;
+      n|non|no)    printf -v "$1" 0; return 0 ;;
+    esac
+    echo "  Répondre o (oui) ou n (non)."
+  done
+}
+
+ask_text() {    # ask_text VAR "Question" défaut [validation]   (« - » = valeur vide)
+  local rep
+  while :; do
+    read -r -p "  $2${3:+ [$3]} : " rep || die "Saisie interrompue."
+    rep=${rep:-$3}; [[ $rep == "-" ]] && rep=""
+    if [[ -z $4 ]] || "$4" "$rep"; then printf -v "$1" '%s' "$rep"; return 0; fi
+  done
+}
+
+ask_secret() {  # ask_secret VAR "Question"
+  local rep
+  read -r -s -p "  $2 : " rep || die "Saisie interrompue."
+  echo; printf -v "$1" '%s' "$rep"
+}
+
+ask_menu() {    # ask_menu VAR "Question" n°_par_défaut "clé|libellé"...
+  local var=$1 q=$2 def=$3 i rep c; shift 3
+  echo "  $q"
+  for (( i = 1; i <= $#; i++ )); do c=${!i}; echo "    $i) ${c#*|}"; done
+  while :; do
+    read -r -p "  Choix [$def] : " rep || die "Saisie interrompue."
+    rep=${rep:-$def}
+    if [[ $rep =~ ^[0-9]+$ ]] && (( rep >= 1 && rep <= $# )); then
+      c=${!rep}; printf -v "$var" '%s' "${c%%|*}"; return 0
+    fi
+    echo "  Choix invalide."
+  done
+}
+
+yn() { if [[ $1 == 1 ]]; then echo oui; else echo non; fi; }
+
+profile_label() { case $1 in desktop) echo "poste de travail" ;; server) echo "serveur" ;; *) echo "$1" ;; esac; }
+
+fw_label() { case $1 in no) echo "aucune action" ;; check) echo "lister sans appliquer" ;; apply) echo "appliquer" ;; *) echo "$1" ;; esac; }
+
+guest_label() {
+  case $HYPERVISOR in
+    kvm|qemu|bochs) echo "KVM / QEMU, Proxmox, oVirt, OpenStack, Nutanix (qemu-guest-agent)" ;;
+    vmware)    echo "VMware (open-vm-tools)" ;;
+    microsoft) echo "Hyper-V / Azure (hyperv-daemons)" ;;
+    oracle)    echo "VirtualBox (additions invité)" ;;
+    xen)       echo "Xen / XCP-ng / Citrix (xe-guest-utilities)" ;;
+    parallels) echo "Parallels (Parallels Tools, depuis le logiciel)" ;;
+    amazon|google) echo "cloud $HYPERVISOR (agents fournis par l'image du fournisseur)" ;;
+    *)         echo "${HYPERVISOR:-inconnu} (aucun outil connu)" ;;
+  esac
+}
+
+reboot_label() { case $1 in ask) echo "demander à la fin" ;; yes) echo "automatique (1 min)" ;; *) echo "non" ;; esac; }
+
+auto_label() {
+  case $1 in
+    no)       echo "non" ;;
+    keep)     echo "déjà actives, réglages inchangés" ;;
+    check)    echo "vérifier et signaler" ;;
+    download) echo "télécharger sans installer" ;;
+    security) echo "installer les correctifs de sécurité" ;;
+    all)      echo "installer toutes les mises à jour" ;;
+    *)        echo "$1" ;;
+  esac
+}
+
+auto_reboot_label() {
+  case $1 in never) echo "jamais" ;; when-needed) echo "si nécessaire" ;; when-changed) echo "après toute mise à jour" ;; *) echo "$1" ;; esac
+}
+
+need_arg() { (( $# >= 2 )) || die "L'option $1 attend une valeur."; }   # need_arg OPTION VALEUR...
+
+osr_get() {
+  local line v=""
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line == "$1="* ]] && v=${line#*=}
+  done < "$OS_RELEASE"
+  v=${v%$'\r'}
+  if [[ $v == \"*\" || $v == \'*\' ]]; then v=${v:1:${#v}-2}; fi
+  printf '%s' "$v"
+}
+
+detect_virt() {
+  local v="" dmi=""
+  v=$(systemd-detect-virt --vm 2>/dev/null); [[ $v == none ]] && v=""
+  if [[ -z $v && -r $SYSFS_DMI/sys_vendor ]]; then
+    dmi="$(<"$SYSFS_DMI/sys_vendor") $(cat "$SYSFS_DMI/product_name" 2>/dev/null)"
+    case $dmi in
+      *QEMU*|*KVM*|*"Red Hat"*|*oVirt*|*Nutanix*|*OpenStack*) v=kvm ;;
+      *VMware*)                         v=vmware ;;
+      *Microsoft*"Virtual Machine"*)    v=microsoft ;;
+      *innotek*|*VirtualBox*)           v=oracle ;;
+      *Xen*)                            v=xen ;;
+      *Parallels*)                      v=parallels ;;
+      *"Amazon EC2"*)                   v=amazon ;;
+      *Google*)                         v=google ;;
+    esac
+  fi
+  HYPERVISOR=$v; [[ -n $v ]] && IS_VM=1
+  local f flags
+  IFS=: read -r -a flags <<<"$CONTAINER_FLAGS"
+  systemd-detect-virt -q --container 2>/dev/null && IS_CONTAINER=1
+  for f in "${flags[@]}"; do [[ -e $f ]] && IS_CONTAINER=1; done
+  if (( IS_CONTAINER )); then
+    note "Conteneur détecté : services activés sans démarrage ; firmware et outils invité ignorés."
+  fi
+  return 0
+}
+
+title() { printf '\n%s== %s ==%s\n' "$BOLD" "$*" "$NORM"; }
+
+wizard_firmware() {
+  if ! is_unset FIRMWARE; then echo "  Fixé par option : $(fw_label "$FIRMWARE")"; return; fi
+  if (( IS_VM || IS_CONTAINER )); then echo "  Machine virtuelle ou conteneur : pas de firmware à mettre à jour."; FIRMWARE=no; return; fi
+  echo "  fwupd met à jour BIOS/UEFI, SSD, stations d'accueil... depuis le service LVFS."
+  ask_menu FIRMWARE "Mises à jour firmware :" 1 \
+    "no|Ne rien faire" \
+    "check|Lister les mises à jour disponibles, sans les appliquer" \
+    "apply|Appliquer les mises à jour (redémarrage probable)"
+}
+
+wizard_guest() {
+  (( IS_VM && ! IS_CONTAINER )) || return 0
+  if ! is_unset GUEST_TOOLS; then echo "  Outils invité fixés par option : $GUEST_TOOLS"; return; fi
+  local yes
+  echo "  Machine virtuelle : $(guest_label)."
+  ask_yn yes "Installer et activer ces outils d'intégration (arrêt propre, IP, horloge, presse-papiers) ?" o
+  if (( yes )); then GUEST_TOOLS=auto; else GUEST_TOOLS=no; fi
+}
+
+pick_multi() {
+  local var=$1 q=$2 i rep n ok c; shift 2
+  local items=("$@") sel=() parts=()
+  echo "  $q (numéros séparés par des espaces, Entrée = aucun) :"
+  for (( i = 0; i < ${#items[@]}; i++ )); do printf '    %2d) %s\n' $((i + 1)) "${items[i]#*|}"; done
+  while :; do
+    read -r -p "  Choix : " rep || die "Saisie interrompue."
+    IFS=' ,' read -r -a parts <<<"$rep"
+    sel=(); ok=1
+    for n in "${parts[@]}"; do
+      if [[ $n =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#items[@]} )); then c=${items[n-1]}; sel+=("${c%%|*}")
+      else echo "  Numéro invalide : $n"; ok=0; break; fi
+    done
+    (( ok )) && break
+  done
+  printf -v "$var" '%s' "$(IFS=,; printf '%s' "${sel[*]}")"
+}
+
+auto_proxy() {
+  if net_test ""; then
+    PROXY_URL=""; PROXY_SRC="auto : accès direct"
+  elif [[ -n $DEFAULT_PROXY ]] && net_test "$DEFAULT_PROXY"; then PROXY_URL=$DEFAULT_PROXY; PROXY_SRC="auto : proxy par défaut"
+  elif [[ -n $DEFAULT_PROXY ]]; then
+    PROXY_URL=$DEFAULT_PROXY; PROXY_SRC="auto, non vérifié"
+    note "Accès Internet non vérifié (direct impossible, proxy $DEFAULT_PROXY injoignable)."
+  else
+    PROXY_URL=""; PROXY_SRC="auto, non vérifié"
+    note "Accès Internet impossible en direct et aucun proxy par défaut : relancer avec --proxy si un proxy est nécessaire."
+  fi
+}
+
+has_app() { [[ ,$APPS, == *",$1,"* ]]; }                       # has_app CLÉ : application choisie
+
+app_vlc()       { pkg_install vlc; }
+
+flatpak_id() {   # alias courts acceptés par --flatpaks
+  case ${1,,} in
+    slack) echo com.slack.Slack ;;          zoom) echo us.zoom.Zoom ;;
+    signal) echo org.signal.Signal ;;       bitwarden) echo com.bitwarden.desktop ;;
+    keepassxc) echo org.keepassxc.KeePassXC ;; spotify) echo com.spotify.Client ;;
+    obs) echo com.obsproject.Studio ;;      postman) echo com.getpostman.Postman ;;
+    dbeaver) echo io.dbeaver.DBeaverCommunity ;; libreoffice) echo org.libreoffice.LibreOffice ;;
+    *) echo "$1" ;;
+  esac
+}
+
+do_flatpak() {
+  (( ENABLE_FLATPAK )) || return 0
+  step "Flatpak"
+  if (( ! DRY_RUN )) && ! command -v flatpak >/dev/null 2>&1; then warn "flatpak absent : étape ignorée."; return 0; fi
+  run flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  if [[ $FAMILY == fedora ]] && flatpak remote-modify --help 2>&1 | grep -q -- --no-filter; then
+    run flatpak remote-modify --no-filter --enable flathub      # retire le filtre Fedora sur Flathub
+  fi
+  local fu=(flatpak update -y) fin=(flatpak install -y) ids=() l=() f
+  if flatpak update --help 2>&1 | grep -q -- --noninteractive; then fu+=(--noninteractive); fi    # absent sur EL7
+  if flatpak install --help 2>&1 | grep -q -- --noninteractive; then fin+=(--noninteractive); fi
+  run "${fu[@]}"
+  if [[ -n $FLATPAKS ]]; then
+    IFS=, read -r -a l <<<"$FLATPAKS"
+    for f in "${l[@]}"; do ids+=("$(flatpak_id "$f")"); done
+    run "${fin[@]}" flathub "${ids[@]}"
+  fi
+}
+
+do_firmware() {
+  [[ $FIRMWARE == no ]] && return 0
+  step "Firmware : $(fw_label "$FIRMWARE")"
+  if (( DRY_RUN )); then info "[simulation] fwupdmgr refresh, get-updates$( [[ $FIRMWARE == apply ]] && echo ', update')"; return 0; fi
+  command -v fwupdmgr >/dev/null 2>&1 || { warn "fwupdmgr absent : firmware ignoré."; return 0; }
+  local h rc y=() f=() u=()
+  h=$(fwupdmgr --help 2>&1)                       # options selon la version (EL7 : fwupd 1.0)
+  [[ $h == *--assume-yes* ]] && y=(--assume-yes)
+  [[ $h == *--force* ]] && f=(--force)
+  [[ $h == *--no-reboot-check* ]] && u=(--no-reboot-check)
+  try fwupdmgr refresh "${f[@]}" "${y[@]}" </dev/null
+  fwupdmgr get-updates "${y[@]}" </dev/null; rc=$?
+  case $rc in
+    0) if [[ $FIRMWARE == apply ]]; then
+         run fwupdmgr update "${y[@]}" "${u[@]}" </dev/null && REBOOT_NEEDED=1
+       else
+         note "Mises à jour firmware disponibles (détail dans le journal) : relancer avec --firmware apply."
+       fi ;;
+    2) info "Aucune mise à jour firmware disponible." ;;
+    *) warn "fwupdmgr get-updates a échoué (code $rc)." ;;
+  esac
+}
+
+do_pac() {
+  [[ -n $PAC_URL ]] || return 0
+  step "Proxy de l'interface graphique (PAC)"
+  local ok=0
+  if (( DRY_RUN )) || command -v dconf >/dev/null 2>&1; then          # GNOME
+    write_file /etc/dconf/db/local.d/00-configel-proxy "[system/proxy]
+mode='auto'
+autoconfig-url='$PAC_URL'"
+    if [[ ! -f /etc/dconf/profile/user ]]; then
+      write_file /etc/dconf/profile/user "user-db:user
+system-db:local"
+    elif ! grep -qx 'system-db:local' /etc/dconf/profile/user; then
+      run sed -i '$a system-db:local' /etc/dconf/profile/user
+    fi
+    run dconf update && { ok=1; info "GNOME : proxy automatique par défaut pour tous les utilisateurs."; }
+  fi
+  if installed plasma-workspace || installed plasma-desktop || installed kde-workspace; then   # KDE
+    write_file /etc/xdg/kioslaverc "[Proxy Settings]
+Proxy Config Script=$PAC_URL
+ProxyType=2" && { ok=1; info "KDE : proxy automatique par défaut (/etc/xdg/kioslaverc)."; }
+  fi
+  (( ok )) || warn "Ni GNOME (dconf) ni KDE détecté : PAC non configuré."
+}
+
+on_interrupt() {
+  echo
+  if [[ $STAGE == questions ]]; then echo "Abandon : rien n'a été modifié."
+  else printf '%(%T)T [ERREUR] %s\n' -1 "Interruption : configuration incomplète, relancer le script pour la terminer." >&2; fi
+  exit 130
+}
+
+valid_php()     { [[ -z $1 || $1 =~ ^[5-9]\.[0-9]$ ]] || { echo "  Format attendu : X.Y (ex. 8.3)"; return 1; }; }

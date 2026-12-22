@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigSUSE.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+case $1 in is-enabled) [[ ${AUTOUPD:-off} == on ]]; exit ;; is-active) [[ ${FIREWALLD:-off} == on ]]; exit ;; get-default) echo "${TARGET:-multi-user.target}"; exit 0 ;; esac
+echo "    STUB> systemctl $*" >&2

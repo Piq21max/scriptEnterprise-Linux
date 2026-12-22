@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigSUSE.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+case " $* " in *" search "*) exit 0 ;; *" locks "*|*" repos "*) exit 0 ;; *" needs-rebooting "*) exit "${NEEDS_REBOOT:-0}" ;; esac
+echo "    STUB> zypper $*" >&2

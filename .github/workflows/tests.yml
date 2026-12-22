@@ -1,4 +1,4 @@
-# Vérification automatique de ConfigEL.sh à chaque envoi (push) et demande de fusion.
+# Vérification automatique des trois scripts à chaque envoi (push) et demande de fusion.
 #  - shellcheck-et-simulation : analyse ShellCheck (version figée) puis banc de test
 #    complet en simulation (tests/run-tests.sh), sans root, sur Ubuntu.
 #  - bash-4-2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
@@ -43,13 +43,16 @@ jobs:
           shellcheck --version
 
       - name: Analyse des scripts de test
-        run: shellcheck tests/*.sh tests/stubs/* tests/stubs-dnf5/* tests/stubs-deb/*
+        run: shellcheck tests/*.sh tests/stubs/* tests/stubs-dnf5/* tests/stubs-deb/* tests/stubs-suse/* outils/*.sh commun/*.sh
 
       - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
         run: tests/run-tests.sh -v
 
-      - name: Banc de test de ConfigDEB.sh (et code commun aux deux scripts)
+      - name: Banc de test de ConfigDEB.sh (et code commun)
         run: tests/run-tests-deb.sh
+
+      - name: Banc de test de ConfigSUSE.sh
+        run: tests/run-tests-suse.sh
 
   bash-4-2:                 # identifiant sans point (règle de GitHub Actions)
     name: bash 4.2 (CentOS 7)

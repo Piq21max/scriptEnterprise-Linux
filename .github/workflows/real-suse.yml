@@ -1,0 +1,69 @@
+# ConfigSUSE.sh dans les images officielles d'openSUSE et de SUSE Linux Enterprise
+# (images BCI, librement utilisables) : simulation, installation réelle, relance.
+# Limites : pas de systemd actif, de pare-feu, de SELinux ni de Btrfs en conteneur ; les
+# images BCI n'ont qu'un dépôt réduit et ne sont pas enregistrées (ni Package Hub, ni
+# modules) ; LTSS demande un abonnement.
+# Actions épinglées par empreinte de commit ; Dependabot les met à jour.
+name: Systèmes réels (SUSE et openSUSE)
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["ConfigSUSE.sh", "tests/real-suse.sh", ".github/workflows/real-suse.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["ConfigSUSE.sh", "tests/real-suse.sh", ".github/workflows/real-suse.yml"]
+  schedule:
+    - cron: "37 3 * * 6"     # chaque samedi à 03:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: suse-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  installation:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: leap160, name: "Leap 16.0", image: "registry.opensuse.org/opensuse/leap:16.0" }
+          - { id: leap161, name: "Leap 16.1", image: "registry.opensuse.org/opensuse/leap:16.1" }
+          - { id: tumbleweed, name: "openSUSE Tumbleweed", image: "registry.opensuse.org/opensuse/tumbleweed:latest" }
+          - { id: sle157, name: "SLE 15.7", image: "registry.suse.com/bci/bci-base:15.7" }
+          - { id: sle160, name: "SLE 16.0", image: "registry.suse.com/bci/bci-base:16.0" }
+          - { id: sle161, name: "SLE 16.1", image: "registry.suse.com/bci/bci-base:16.1" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installation dans ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          EXPECT: ${{ matrix.name }}
+          EXTRA: ${{ matrix.extra }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          # shellcheck disable=SC2086  # EXTRA : options supplémentaires, découpage voulu
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
+            bash /src/tests/real-suse.sh "$EXPECT" /out $EXTRA
+
+      - name: Résumé
+        if: always()
+        run: cat "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Journal complet
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: suse-${{ matrix.id }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 14
+          if-no-files-found: ignore
