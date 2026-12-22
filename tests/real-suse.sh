@@ -18,12 +18,6 @@ OPTS=(--apps chrome,edge,brave,vscode,office,remmina,vlc,keepassxc,podman,docker
       --packages nginx,git --lock nginx --upgrade-exclude 'kernel-*' --auto-updates security --auto-reboot when-needed --auto-time 04:15
       --no-flatpak --profile desktop --no-reboot)
 fail=()
-# Les images officielles contiennent des outils BusyBox réduits, qui entrent en conflit
-# avec les vrais ; une installation normale ne les a pas.
-if rpm -q busybox-gawk >/dev/null 2>&1; then
-  zypper --non-interactive refresh >"$OUT/preparation.log" 2>&1
-  { rpm -e --nodeps busybox-gawk && zypper --non-interactive install gawk; } >>"$OUT/preparation.log" 2>&1 || tail -n 5 "$OUT/preparation.log"
-fi
 bash "$SCRIPT" -n --yes "${OPTS[@]}" "$@" >"$OUT/simulation.log" 2>&1 </dev/null; r1=$?
 bash "$SCRIPT" --yes "${OPTS[@]}" "$@" >"$OUT/installation.log" 2>&1 </dev/null; r2=$?
 bash "$SCRIPT" --yes --no-upgrade --profile desktop --no-flatpak "$@" >"$OUT/relance.log" 2>&1 </dev/null; r3=$?

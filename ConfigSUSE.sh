@@ -662,7 +662,7 @@ support_info() {
 # 9999 pour Tumbleweed), PHASE de support, ARCH, profil, virtualisation.
 detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
-  local id like today gen ltss core opts
+  local id like today gen ltss core opts m o
   id=$(osr_get ID); like=" $(osr_get ID_LIKE) "; VERSION_ID=$(osr_get VERSION_ID)
   OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
   ARCH=$(uname -m)
@@ -676,7 +676,10 @@ detect_system() {
        else die "Distribution non prise en charge : $OS_NAME (ni SUSE Linux Enterprise, ni openSUSE)."; fi ;;
   esac
   # Mode immuable de Leap 16.1 / SLE 16.1 : racine montée en lecture seule
-  opts=${ROOT_OPTS-$(awk '$2 == "/" {o = $4} END {print o}' /proc/mounts 2>/dev/null)}
+  opts=${ROOT_OPTS-}
+  if [[ -z ${ROOT_OPTS+x} ]]; then         # sans awk, absent des systèmes minimaux
+    while read -r _ m _ o _; do [[ $m == / ]] && opts=$o; done < /proc/mounts
+  fi
   [[ ,$opts, == *,ro,* ]] && die "$OS_NAME : racine en lecture seule (mode immuable, transactional-update) : non pris en charge."
   if [[ $FAMILY == tumbleweed ]]; then
     VER=9999; PHASE=rolling; REL="openSUSE Tumbleweed"
@@ -1236,6 +1239,9 @@ do_bootstrap() {
   fi
   run zyp refresh
   installed curl || run zyp install curl
+  # Système minimal sans awk : zypper choisirait sinon busybox-gawk pour une dépendance,
+  # version réduite qui bloque ensuite l'installation du vrai gawk.
+  if ! command -v awk >/dev/null 2>&1; then run zyp install gawk; fi
 }
 # do_modules (SLE enregistrée) : Package Hub (paquets communautaires validés par SUSE)
 # et, sur SLE 15, les modules où se trouvent conteneurs, outils et bureau.
