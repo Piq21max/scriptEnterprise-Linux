@@ -1656,6 +1656,10 @@ app_hashicorp() {
   [[ $FAMILY == fedora ]] && d=fedora
   [[ $FAMILY == amzn || $FAMILY == al2023 ]] && d=AmazonLinux
   pm_addrepo "https://rpm.releases.hashicorp.com/$d/hashicorp.repo" hashicorp.repo
+  if [[ $FAMILY == al2023 ]] && grep -qs 'releasever' /etc/yum.repos.d/hashicorp.repo; then     # publié sous « latest » seulement
+    # shellcheck disable=SC2016  # $releasever est une variable de dnf
+    run sed -i 's/\$releasever/latest/g' /etc/yum.repos.d/hashicorp.repo
+  fi
   info "Dépôt HashiCorp prêt : installer ensuite terraform, vault, packer... selon le besoin."
 }
 app_gh() {
@@ -2267,7 +2271,8 @@ do_thirdparty() {
     fi
   else
     (( ENABLE_REMI )) && ensure_release remi-release "https://rpms.remirepo.net/enterprise/remi-release-$EL.rpm"
-    (( ENABLE_MICROSOFT )) && ensure_release packages-microsoft-prod "$ms/rhel/$EL/packages-microsoft-prod.rpm"
+    local md="rhel/$EL"; [[ $FAMILY == al2023 ]] && md=amazonlinux/2023
+    (( ENABLE_MICROSOFT )) && ensure_release packages-microsoft-prod "$ms/$md/packages-microsoft-prod.rpm"
     if rpmfusion_needed; then
       ensure_release "rpmfusion-free-release rpmfusion-nonfree-release" --nogpgcheck \
         "https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-$EL.noarch.rpm" \
