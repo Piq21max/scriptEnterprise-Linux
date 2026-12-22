@@ -2,8 +2,8 @@
 # Modèle de conteneur sur Debian slim (la plus compatible ; bibliothèque C glibc)
 # Construire depuis le dossier conteneurs/ :
 #   docker build -f debian/Dockerfile -t mon-app:1.0 .        (ou podman build)
-# Image de base figée par version ; Dependabot propose les suivantes.
-FROM debian:13-slim
+# Image de base figée par version et par empreinte ; Dependabot propose les suivantes.
+FROM debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # upgrade : correctifs parus depuis la publication de l'image
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \

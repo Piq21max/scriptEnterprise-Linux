@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigEL.sh - Post-installation des distributions de la famille Red Hat
-#  Version 8.7 - 12/2026                                     A exécuter en root
+#  Version 8.8 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 # -----------------------------------------------------------------------------
 #  Systèmes pris en charge
 #    - Fedora 22 et suivantes (dnf 4 jusqu'à la 40, dnf5 à partir de la 41)
 #    - Enterprise Linux 7 à 10+ : RHEL, CentOS 7 / 8 / Stream, AlmaLinux, Rocky
-#      Linux, Oracle Linux, Scientific Linux, Amazon Linux 2, et tout dérivé
+#      Linux, Oracle Linux, Scientific Linux, Amazon Linux 2 et 2023, et tout dérivé
 #      déclarant ID_LIKE=rhel, centos ou fedora dans /etc/os-release
 #  Refusés (message explicite) : systèmes immuables (Silverblue, CoreOS, bootc),
-#    Fedora < 22, Amazon Linux 2023, EL6 et antérieurs, distributions non Red Hat
+#    Fedora < 22, EL6 et antérieurs, XCP-ng / XenServer, distributions non Red Hat
 #  Fin de vie : les dépôts disparus des miroirs sont redirigés vers les archives
 #    (CentOS 7, CentOS Linux 8, Stream 8 -> vault.centos.org ; Scientific Linux 7
 #    -> répertoire « obsolete » ; EPEL 7 -> archives.fedoraproject.org).
@@ -59,7 +59,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
 
-readonly SCRIPT_VERSION="8.7"   # pas « VERSION » : nom réservé par /etc/os-release
+readonly SCRIPT_VERSION="8.8"   # pas « VERSION » : nom réservé par /etc/os-release
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 # Valeurs proposées par défaut ; le reste se choisit dans l'assistant ou par option.
@@ -699,11 +699,12 @@ auto_reboot_label() {
 # repo_summary : dépôts qui seront configurés (récapitulatif).
 repo_summary() {
   local s="EPEL"
+  [[ $FAMILY == al2023 ]] && s="SPAL"
   if [[ $FAMILY == fedora ]]; then
     s="Fedora"; [[ $ENABLE_MULTIMEDIA == 1 ]] && s+=", openh264"
   fi
   [[ $FAMILY == ol ]] && s+=" (Oracle + Fedora)"
-  [[ $FAMILY == rhel || $EL -ge 8 ]] && s+=", CRB"
+  [[ $FAMILY == rhel || $EL -ge 8 ]] && [[ $FAMILY != al2023 ]] && s+=", CRB"
   [[ $ENABLE_REMI == 1 ]] && s+=", Remi"
   [[ $ENABLE_MICROSOFT == 1 ]] && s+=", Microsoft"
   [[ $ENABLE_MULTIMEDIA == 1 ]] && s+=", RPM Fusion"
@@ -875,7 +876,7 @@ osr_get() {
   printf '%s' "$v"
 }
 
-# detect_system : renseigne FAMILY (rhel, ol, centos, clone, amzn, fedora), EL ou
+# detect_system : renseigne FAMILY (rhel, ol, centos, clone, amzn, al2023, fedora), EL ou
 # FEDORA_VER, REL, ARCH, CENTOS_VAULT, SL_OBSOLETE, IS_STREAM, DETECTED_PROFILE,
 # IS_VM, HYPERVISOR et IS_CONTAINER, ou arrête le script sur un système non pris en
 # charge. Les macros rpm (%rhel, %fedora) priment sur os-release pour les dérivés.
@@ -895,8 +896,11 @@ detect_system() {
 
   case $OS_ID in
     amzn)
-      [[ ${VERSION_ID%%.*} == 2 ]] || die "Amazon Linux ${VERSION_ID:-?} : ni EL ni Fedora (dépôts propres à AWS), non pris en charge."
-      FAMILY=amzn; el_m=7 ;;
+      case ${VERSION_ID%%.*} in
+        2)    FAMILY=amzn; el_m=7 ;;
+        2023) FAMILY=al2023; el_m=9 ;;      # dnf 4 et génération d'EL9, mais dépôts propres à AWS
+        *)    die "Amazon Linux ${VERSION_ID:-?} : version non prise en charge (2 et 2023 seulement)." ;;
+      esac ;;
     xenenterprise|xcp-ng|xenserver)   # dom0 d'hyperviseur, déclaré « centos rhel fedora »
       die "$OS_NAME est un hyperviseur : y ajouter des paquets peut l'empêcher de démarrer. Non pris en charge." ;;
     fedora) FAMILY=fedora ;;
@@ -925,7 +929,7 @@ detect_system() {
     [[ $EL =~ ^[0-9]+$ ]] || die "Version Enterprise Linux introuvable dans $OS_RELEASE."
     (( EL >= 7 )) || die "EL$EL non pris en charge (minimum : EL7)."
     (( EL > 10 )) && note "EL$EL est plus récent que les versions testées (7 à 10) : traitement d'EL10 appliqué."
-    REL="EL$EL"
+    REL="EL$EL"; [[ $FAMILY == al2023 ]] && REL="Amazon Linux 2023"
   fi
   # Date de fin de support publiée dans os-release (Fedora >= 38 notamment)
   printf -v today '%(%Y-%m-%d)T' -1
@@ -952,7 +956,7 @@ detect_system() {
     SL_OBSOLETE=1; note "Scientific Linux 7 en fin de vie depuis le 30/06/2024 : dépôts redirigés vers le répertoire « obsolete » (figés)."
   fi
   if [[ $FAMILY == amzn && $today > 2026-06-30 ]]; then
-    note "Amazon Linux 2 n'est plus maintenue depuis le 30/06/2026 : migrer vers Amazon Linux 2023 (non pris en charge par ce script)."
+    note "Amazon Linux 2 n'est plus maintenue depuis le 30/06/2026 : migrer vers Amazon Linux 2023 (nouvelle instance)."
   fi
   (( EL == 7 )) && note "EL7 : EPEL, Remi et RPM Fusion sont archivés, plus aucune mise à jour. Prévoir la migration (Leapp / ELevate)."
 
@@ -1194,10 +1198,10 @@ wizard_versions() {
     is_unset PYTHON_VERS && ask_text PYTHON_VERS "Python supplémentaires (ex. 3.11,3.12)" "" valid_pylist
   fi
   is_unset JAVA_VERS   && ask_text JAVA_VERS "Java : versions séparées par des virgules (ex. 17,21 ; Temurin si absent)" "" valid_numlist
-  if [[ $FAMILY != fedora && $FAMILY != amzn ]] && (( EL >= 8 )) && is_unset KERNEL_FLAVOR; then
+  if [[ $FAMILY != fedora && $FAMILY != amzn && $FAMILY != al2023 ]] && (( EL >= 8 )) && is_unset KERNEL_FLAVOR; then
     ask_menu KERNEL_FLAVOR "Noyau :" 1 "|Noyau de la distribution" "lt|ELRepo kernel-lt (long terme)" "ml|ELRepo kernel-ml (dernière version stable)"
   fi
-  if (( EL == 8 || EL == 9 )) && is_unset MODULES; then
+  if (( EL == 8 || EL == 9 )) && [[ $FAMILY != al2023 ]] && is_unset MODULES; then
     ask_text MODULES "Flux de modules (nom:flux, ex. nodejs:20,ruby:3.3 ; « dnf module list »)" "" valid_modules
   fi
   is_unset USER_PKGS    && ask_text USER_PKGS "Autres paquets, version possible (ex. nginx,git-2.43*)" "" valid_list
@@ -1254,6 +1258,9 @@ wizard_options() {
   local base='EPEL, '
   [[ $FAMILY == ol ]] && base='EPEL Oracle + Fedora, '
   [[ $FAMILY == fedora ]] && base=''
+  if [[ $FAMILY == al2023 ]]; then
+    ENABLE_REMI=0; EXTRA_REPOS=0; ENABLE_MULTIMEDIA=0; ENABLE_FLATPAK=0; base='SPAL (pas de Remi), '; extra=''
+  fi
   echo "  Par défaut : ${base}Remi, Microsoft, Cockpit$extra ;"
   echo "  pas de dépôts étendus."
   ask_yn custom "Personnaliser ces choix ?" n
@@ -1365,7 +1372,26 @@ apply_defaults() {
     note "$OS_NAME ne publie pas d'avis de sécurité : les modes « security » et « minimal » n'y installent rien (choisir full ou all)."
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
+  [[ $FAMILY == al2023 ]] && al2023_defaults
   return 0
+}
+# al2023_defaults : Amazon Linux 2023 n'a ni EPEL, ni Remi, ni RPM Fusion, ni modules.
+# Ses dépôts sont figés sur la version installée : sans releasever=latest, aucune mise
+# à jour n'est visible.
+al2023_defaults() {
+  ENABLE_REMI=0; ENABLE_MULTIMEDIA=0; ENABLE_FLATPAK=0; FLATPAKS=""; EXTRA_REPOS=0
+  [[ $PROFILE == desktop ]] && note "Amazon Linux 2023 est un système serveur : applications de bureau, codecs et Flatpak ignorés."
+  if [[ -n $MODULES ]]; then note "Amazon Linux 2023 n'a pas de modules dnf : --modules ignoré (les versions sont des paquets, ex. nodejs22)."; MODULES=""; fi
+  if [[ $UPGRADE_MODE == none ]]; then
+    note "Amazon Linux 2023 reste figée sur sa version actuelle (--upgrade none) ; pour la suivante : dnf upgrade --releasever=latest."
+  else PMC+=(--releasever=latest); fi
+}
+# al2023_unlock : version « latest » permanente, indispensable aux mises à jour automatiques.
+al2023_unlock() {
+  local f=/etc/dnf/vars/releasever
+  [[ -r $f && $(<"$f") == latest ]] && return 0
+  write_file "$f" latest 644
+  note "Amazon Linux 2023 suit désormais la dernière version de ses dépôts ($f) ; supprimer ce fichier pour la figer de nouveau."
 }
 
 # recap : récapitulatif des choix (affiché avant confirmation, écrit dans le journal).
@@ -1489,6 +1515,9 @@ app_ok() {
   [[ $ARCH == x86_64 ]] && x64=1
   [[ $ARCH == x86_64 || $ARCH == aarch64 ]] && x64arm=1
   [[ $PROFILE == desktop ]] && desk=1
+  if [[ $FAMILY == al2023 ]]; then          # système serveur : pas d'applications de bureau
+    case $1 in chrome|edge|brave|vscode|intune|office|remmina|vlc|keepassxc|nvidia|elrepo) return 1 ;; esac
+  fi
   case $1 in
     chrome|edge) (( recent && x64 && desk )) ;;
     brave)       (( recent && x64arm && desk )) ;;
@@ -1609,6 +1638,10 @@ app_nvidia() {
 # Docker CE : dépôt Docker (fedora, centos pour CentOS/dérivés, rhel pour RHEL/OL) ;
 # --allowerasing retire seulement ce qui entre en conflit (runc, podman-docker...).
 app_docker() {
+  if [[ $FAMILY == al2023 ]]; then          # Docker Inc. ne publie pas pour Amazon Linux : paquet d'AWS
+    if pkg_install docker || (( DRY_RUN )); then svc_enable docker; fi
+    return 0
+  fi
   local d=rhel
   [[ $FAMILY == fedora ]] && d=fedora
   [[ $FAMILY == centos || $FAMILY == clone ]] && d=centos
@@ -1621,7 +1654,7 @@ app_docker() {
 app_hashicorp() {
   local d=RHEL
   [[ $FAMILY == fedora ]] && d=fedora
-  [[ $FAMILY == amzn ]] && d=AmazonLinux
+  [[ $FAMILY == amzn || $FAMILY == al2023 ]] && d=AmazonLinux
   pm_addrepo "https://rpm.releases.hashicorp.com/$d/hashicorp.repo" hashicorp.repo
   info "Dépôt HashiCorp prêt : installer ensuite terraform, vault, packer... selon le besoin."
 }
@@ -1700,6 +1733,7 @@ app_netdata() {
   local d=el v=$EL
   [[ $FAMILY == ol ]] && d=ol
   [[ $FAMILY == fedora ]] && { d=fedora; v=$FEDORA_VER; }
+  [[ $FAMILY == al2023 ]] && { d=amazonlinux; v=2023; }
   add_repo netdata netdata.repo "[netdata]
 name=Netdata (stable)
 baseurl=https://repository.netdata.cloud/repos/stable/$d/$v/\$basearch/
@@ -1751,7 +1785,7 @@ group_catalog() {
       "design-suite|Design Suite (GIMP, Inkscape, Blender...)" \
       "sound-and-video|Son et vidéo" \
       "python-science|Python scientifique" ;;
-    amzn) printf '%s\n' "development|Outils de développement" ;;
+    amzn|al2023) printf '%s\n' "development|Outils de développement" ;;
     *)
       if (( EL == 7 )); then printf '%s\n' \
         "development|Outils de développement" \
@@ -1822,6 +1856,9 @@ module_stream() {
 }
 # ver_php : PHP X.Y par Remi - flux php:remi-X.Y (EL8+, Fedora) ou dépôt remi-phpXY (EL7).
 ver_php() {
+  if [[ $FAMILY == al2023 ]]; then          # versions parallèles fournies par AWS
+    pkg_install "php$PHP_VER-cli" "php$PHP_VER-common" "php$PHP_VER-fpm"; return 0
+  fi
   if (( EL == 7 )); then                                    # EL7 : un dépôt par version
     enable_repos "remi-php${PHP_VER//./}"
     if installed php-common; then run "${PMC[@]}" distro-sync 'php*'; fi
@@ -1834,7 +1871,7 @@ ver_php() {
 # ver_node : Node.js N - flux de module (EL8/9) ou paquet parallèle nodejsN (Fedora, EL10).
 ver_node() {
   if (( EL == 7 )); then info "Node.js : versions supplémentaires non gérées sur EL7."; return 0; fi
-  if (( EL == 8 || EL == 9 )); then
+  if (( EL == 8 || EL == 9 )) && [[ $FAMILY != al2023 ]]; then
     module_stream nodejs "$NODE_VER"; pkg_install nodejs npm
   else                                                              # Fedora, EL10 : paquets parallèles
     if (( DRY_RUN )) || pm_available "nodejs$NODE_VER"; then
@@ -1853,6 +1890,11 @@ ver_node() {
 # en charge, la version de la distribution est alors proposée (module sur EL8/9).
 ver_postgresql() {
   if (( EL == 7 )) || [[ $FAMILY == amzn ]]; then info "PostgreSQL (PGDG) : EL7 n'est plus pris en charge."; return 0; fi
+  if [[ $FAMILY == al2023 ]]; then
+    pkg_install "postgresql$PG_VER-server" "postgresql$PG_VER"
+    note "PostgreSQL $PG_VER (paquet d'AWS) : initialiser avec postgresql-setup --initdb, puis systemctl enable --now postgresql."
+    return 0
+  fi
   if [[ $FAMILY == ol ]] || (( IS_STREAM )); then
     if (( EL == 8 || EL == 9 )) && try "${PMC[@]}" module enable "postgresql:$PG_VER"; then
       pkg_install postgresql-server postgresql-contrib
@@ -1874,10 +1916,11 @@ ver_postgresql() {
 }
 # ver_java : OpenJDK de la distribution si disponible, sinon Eclipse Temurin (Adoptium).
 ver_java() {
-  local v name d vs=() distro=() temurin=()
+  local rv="\$releasever" v name d vs=() distro=() temurin=()
   IFS=, read -r -a vs <<<"$JAVA_VERS"
   for v in "${vs[@]}"; do
     if (( v == 8 )); then name=java-1.8.0-openjdk; else name="java-$v-openjdk"; fi
+    [[ $FAMILY == al2023 ]] && name=${name/openjdk/amazon-corretto}
     if installed "$name" || pm_available "$name"; then distro+=("$name"); else temurin+=("temurin-$v-jdk"); fi
   done
   (( ${#distro[@]} )) && pkg_install "${distro[@]}"
@@ -1885,11 +1928,12 @@ ver_java() {
     d=rhel
     [[ $FAMILY == fedora ]] && d=fedora
     [[ $FAMILY == centos ]] && d=centos
-    [[ $FAMILY == amzn ]] && d=amazonlinux
+    [[ $FAMILY == amzn || $FAMILY == al2023 ]] && d=amazonlinux
+    [[ $FAMILY == al2023 ]] && rv=2023     # son $releasever est une date (2023.12.20261021)
     info "Java via le dépôt Adoptium (Temurin) : ${temurin[*]}"
     add_repo Adoptium adoptium.repo "[Adoptium]
 name=Adoptium
-baseurl=https://packages.adoptium.net/artifactory/rpm/$d/\$releasever/\$basearch
+baseurl=https://packages.adoptium.net/artifactory/rpm/$d/$rv/\$basearch
 enabled=1
 gpgcheck=1
 gpgkey=https://packages.adoptium.net/artifactory/api/gpg/key/public"
@@ -1910,7 +1954,7 @@ ver_python() {
 }
 # ver_kernel : noyau ELRepo kernel-lt / kernel-ml (EL8-10) ; Secure Boot signalé.
 ver_kernel() {
-  if [[ $FAMILY == fedora || $FAMILY == amzn ]] || (( EL < 8 )); then info "Noyau ELRepo : EL8 à EL10 uniquement."; return 0; fi
+  if [[ $FAMILY == fedora || $FAMILY == amzn || $FAMILY == al2023 ]] || (( EL < 8 )); then info "Noyau ELRepo : EL8 à EL10 uniquement."; return 0; fi
   app_elrepo
   if run "${PMC[@]}" --enablerepo=elrepo-kernel install "kernel-$KERNEL_FLAVOR"; then
     REBOOT_NEEDED=1
@@ -2090,6 +2134,7 @@ do_distro_repos() {
     amzn)
       info "Amazon Linux 2 : dépôts amzn2 conservés (EPEL via amazon-linux-extras)."
       ;;
+    al2023) info "Amazon Linux 2023 : dépôt amazonlinux conservé." ;;
     fedora)
       info "Fedora : dépôts fedora et updates conservés."
       if (( EXTRA_REPOS )); then        # Chrome, Steam, NVIDIA, PyCharm... (paquet fedora-workstation-repositories)
@@ -2128,6 +2173,14 @@ do_distro_repos() {
 # EPEL Next sur CentOS Stream 9 ; outil « crb » en dernier recours pour CRB.
 do_epel() {
   [[ $FAMILY == fedora ]] && return 0      # EPEL et CRB n'existent que pour EL
+  if [[ $FAMILY == al2023 ]]; then
+    step "SPAL (paquets complémentaires d'Amazon, dérivés d'EPEL 9)"
+    if installed spal-release; then info "Déjà présent : spal-release"
+    elif run "${PMC[@]}" install spal-release; then
+      note "SPAL : paquets fournis en l'état, hors support AWS."
+    fi
+    return 0
+  fi
   step "EPEL"
   case $FAMILY in
     amzn)
@@ -2458,6 +2511,7 @@ do_autoupdates() {
   if (( ! DRY_RUN )) && ! installed "$AUTOSEC_PKG"; then
     warn "$AUTOSEC_PKG absent : mises à jour automatiques non activées."; return 0
   fi
+  [[ $FAMILY == al2023 ]] && al2023_unlock
   local dl=yes ap=no type=default conf=/etc/dnf/automatic.conf
   case $AUTO_UPDATES in
     check)    dl=no ;;

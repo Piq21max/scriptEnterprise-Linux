@@ -2,8 +2,8 @@
 # Modèle de conteneur sur UBI 10 minimal (Red Hat, librement redistribuable)
 # Construire depuis le dossier conteneurs/ :
 #   docker build -f ubi/Dockerfile -t mon-app:1.0 .        (ou podman build)
-# Image de base figée par version ; Dependabot propose les suivantes.
-FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2
+# Image de base figée par version et par empreinte ; Dependabot propose les suivantes.
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
 
 # update : correctifs parus depuis la publication de l'image
 RUN microdnf -y update && microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 shadow-utils \
