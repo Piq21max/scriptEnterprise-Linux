@@ -76,3 +76,12 @@ Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
+## ConfigDEB.sh (Debian, Ubuntu)
+
+- `run-tests-deb.sh` : banc simulé, même principe (fausses commandes dans `stubs-deb/`). Variables propres : `TODAY` (date simulée, pour les fins de support), `GONE` (morceaux d'URL à déclarer introuvables), `PRO=on` (machine rattachée à Ubuntu Pro), `APT_PROXY` (proxy déjà enregistré), `INSTALLED`, `AUTOUPD`, `VIRT`, `CONTAINER`.
+- `check-common.sh` : égalité des fonctions communes aux deux scripts.
+- `real-deb.sh` : simulation, installation réelle puis relance dans un conteneur jetable :
+
+```bash
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out debian:13 bash /src/tests/real-deb.sh "Debian 13" /out
+```

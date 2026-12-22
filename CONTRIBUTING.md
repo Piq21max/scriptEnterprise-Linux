@@ -20,10 +20,15 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 3. Écrire `app_<clé>` : dépôt de l'éditeur avec `add_repo`, `pm_addrepo` ou `ensure_release` (le dépôt est alors vérifié, et désactivé avec un avertissement s'il ne répond pas pour cette version), installation avec `pkg_install`, puis `svc_enable` et `fw_open` si c'est un service réseau.
 4. Ajouter l'application aux listes `FULL` de `tests/run-tests.sh` et `tests/real-system.sh` (et `REAL` si elle s'installe en conteneur).
 
+## Code commun à ConfigEL.sh et ConfigDEB.sh
+
+Les fonctions listées dans `tests/common-functions.txt` doivent rester identiques dans les deux scripts : toute correction de l'une se reporte dans l'autre. `tests/check-common.sh` le vérifie, `tests/run-tests-deb.sh` le lance.
+
 ## Ajouter un système
 
 - Un dérivé qui déclare `ID_LIKE=rhel`, `centos` ou `fedora` est en général reconnu sans modification.
 - Sinon, adapter `detect_system` (section 10), ajouter un fichier `tests/os-release/<nom>` et un cas `run` dans `tests/run-tests.sh`.
+- `ConfigDEB.sh` : ajouter la version et ses trois dates à `support_info`, le numéro à `base_version`, un fichier `tests/os-release/`, et une ligne à la matrice de `real-deb.yml`.
 - S'il existe une image officielle, l'ajouter aux matrices de `real-systems.yml` et `real-install.yml`.
 
 ## Vérifier avant d'envoyer
@@ -32,6 +37,7 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 bash -n ConfigEL.sh
 shellcheck ConfigEL.sh tests/*.sh tests/stubs/* tests/stubs-dnf5/*
 tests/run-tests.sh
+tests/run-tests-deb.sh
 # facultatif, avec Docker ou Podman :
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out rockylinux/rockylinux:9 \
   bash /src/tests/real-system.sh simulation EL9 dnf /out

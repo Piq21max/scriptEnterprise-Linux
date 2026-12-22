@@ -5,6 +5,7 @@
 | Version | Maintenue |
 |---|---|
 | 8.7 (`ConfigEL.sh` à la racine) | oui |
+| 1.0 (`ConfigDEB.sh` à la racine) | oui |
 | 8.6 et antérieures (`historique/`) | non – conservées pour mémoire |
 
 ## Signaler une vulnérabilité
@@ -22,7 +23,7 @@ Il s'agit d'un projet personnel : chaque signalement est examiné dans les meill
 
 ## Périmètre
 
-Concerné : le script `ConfigEL.sh` (ce qu'il exécute en root, les fichiers qu'il écrit, la façon dont il traite le proxy et ses identifiants).
+Concerné : les scripts `ConfigEL.sh` et `ConfigDEB.sh` (ce qu'il exécute en root, les fichiers qu'il écrit, la façon dont il traite le proxy et ses identifiants).
 
 Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPEL, Remi, RPM Fusion, Microsoft, Google, Docker…). Signalez leurs failles à leurs éditeurs.
 
@@ -34,6 +35,7 @@ Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPE
 - Le mot de passe du proxy n'est jamais accepté en option de `ConfigEL.sh` (il serait visible dans `ps`), n'est jamais écrit sur disque et est masqué dans l'affichage et le journal (droits 600). Les identifiants d'un proxy déjà enregistré dans `dnf.conf` / `yum.conf` sont masqués aussi (depuis la 8.7 ; les journaux des versions antérieures peuvent les contenir). Limite connue : sur RHEL, `subscription-manager` le reçoit en option, donc il reste visible dans `ps` pendant ces commandes.
 - Consoles web : Cockpit demande un compte du système ; **Netdata n'a pas d'authentification** et Grafana démarre avec le compte `admin` / `admin` (changement imposé à la première connexion). Sans `--admin-source`, elles sont ouvertes à toute la zone du pare-feu : limitez-les au réseau d'administration.
 - SELinux n'est jamais désactivé ni assoupli (ni mode, ni booléen, ni module) : les refus survenus pendant l'exécution sont seulement signalés, avec la commande de diagnostic. Justification : [ADR-004](docs/adr/ADR-004-services-pare-feu-selinux.md).
+- `ConfigDEB.sh` : le jeton Ubuntu Pro n'est accepté que par la variable `UBUNTU_PRO_TOKEN` ou la question masquée ; il est transmis au client par un fichier temporaire (droits 600) supprimé aussitôt, jamais en argument. Chaque dépôt tiers a sa propre clé (`signed-by`) ; l'empreinte de celle de Freexian est contrôlée.
 - Les saisies écrites dans des fichiers système (liste « sans proxy », URL du fichier PAC, listes de paquets) sont contrôlées.
 
 ## Contrôles automatiques du dépôt

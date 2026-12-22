@@ -1,5 +1,7 @@
 # Architecture de ConfigEL.sh
 
+> `ConfigDEB.sh` (Debian, Ubuntu) suit la même architecture : voir [configdeb.md](configdeb.md) et [ADR-008](adr/ADR-008-systemes-deb.md).
+
 Ce document décrit comment le script est construit, ce qu'il garantit et où il est fragile. Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
 
 ## Vue d'ensemble

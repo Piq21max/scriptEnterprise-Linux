@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
+## [ConfigDEB 1.0] – 22/12/2026
+
+Nouveau script `ConfigDEB.sh` pour Debian et Ubuntu ([documentation](docs/configdeb.md), [ADR-008](docs/adr/ADR-008-systemes-deb.md)).
+
+- Debian 9 à 13 et Ubuntu 14.04 à 26.10, support par abonnement compris : ELTS de Freexian, Ubuntu Pro (ESM) et option Legacy. Versions sans aucun support refusées.
+- Mêmes fonctions que `ConfigEL.sh` : assistant, proxy, applications, versions, mises à jour pilotées, Cockpit, outils invité, firmware, Flatpak ; plus `--firewall enable` (ufw, SSH autorisé d'abord).
+- 56 fonctions communes aux deux scripts, dont l'égalité est vérifiée à chaque envoi.
+- Essais réels (simulation, installation, relance) dans les 13 images officielles.
+
 ## [8.7] – 22/12/2026
 
 Relecture intégrale du script, des tests, des workflows et de la documentation.

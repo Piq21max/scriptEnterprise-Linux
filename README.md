@@ -1,8 +1,16 @@
-# ConfigEL – post-installation des distributions Red Hat
+# ConfigEL et ConfigDEB – post-installation de Linux
+
+| Script | Systèmes | Version |
+|---|---|---|
+| [`ConfigEL.sh`](ConfigEL.sh) | famille Red Hat (paquets rpm) : Fedora, RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS… | 8.7 |
+| [`ConfigDEB.sh`](ConfigDEB.sh) | Debian, Ubuntu et dérivés (paquets deb) : **[documentation dédiée](docs/configdeb.md)** | 1.0 |
+
+La suite de cette page décrit `ConfigEL.sh` ; `ConfigDEB.sh` reprend les mêmes principes (assistant, `--yes`, simulation `-n`, journal, codes retour).
 
 [![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 [![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
+[![Debian et Ubuntu](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml)
 
 `ConfigEL.sh` configure une machine fraîchement installée de la famille Red Hat (Fedora et Enterprise Linux 7 à 10) : dépôts, proxy, mises à jour, applications, groupes de paquets, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur, mises à jour pilotées (maintenant et automatiques ensuite) et, sur Fedora, passage à la version suivante.
 
@@ -144,6 +152,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 ## Documentation
 
 - [CHANGELOG.md](CHANGELOG.md) : nouveautés et corrections de chaque version.
+- [docs/configdeb.md](docs/configdeb.md) : `ConfigDEB.sh` (Debian, Ubuntu), versions prises en charge et support par abonnement.
 - [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, structure du script, invariants, évaluation et limites connues.
 - [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour).
 - [CONTRIBUTING.md](CONTRIBUTING.md) : conventions, ajout d'une application ou d'un système, tests à lancer.

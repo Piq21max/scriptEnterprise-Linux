@@ -1274,7 +1274,9 @@ app_brave() {
   pkg_install brave-browser; dedupe_repo brave brave-browser-apt-release.s3.brave.com
 }
 app_intune() {
-  app_edge; microsoft_repo
+  app_edge
+  if (( ! DRY_RUN )) && ! systemd_running; then note "Intune : son paquet exige systemd actif ; à installer sur le poste démarré."; return 0; fi
+  microsoft_repo
   pkg_install intune-portal && note "Intune : l'utilisateur inscrit ensuite le poste depuis « Microsoft Intune » (session GNOME)."
 }
 # Bureautique ; Ubuntu 24.04 et suivantes : Thunderbird n'existe plus qu'en Snap.
@@ -1407,6 +1409,7 @@ ppa() {
 # ver_php : dépôt d'Ondřej Surý (packages.sury.org pour Debian, PPA pour Ubuntu).
 ver_php() {
   if [[ $FAMILY == ubuntu ]]; then ppa ondrej/php || return 0
+  elif (( VER < 12 )); then note "PHP $PHP_VER : packages.sury.org a retiré ses paquets pour $REL ; ignoré."; return 0
   else add_repo sury-php https://packages.sury.org/php "$CODENAME" main https://packages.sury.org/php/apt.gpg || return 0; fi
   pkg_install "php$PHP_VER-cli" "php$PHP_VER-common" "php$PHP_VER-fpm" &&
     note "PHP $PHP_VER : ajouter les extensions voulues (php$PHP_VER-mysql, php$PHP_VER-intl...)."
