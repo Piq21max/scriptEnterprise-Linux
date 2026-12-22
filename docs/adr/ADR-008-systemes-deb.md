@@ -1,6 +1,6 @@
 # ADR-008 : Debian et Ubuntu – un second script dans le même dépôt
 
-**Statut :** Accepté
+**Statut :** Accepté (duplication du code commun remplacée par l'[ADR-009](ADR-009-suse-code-commun.md))
 **Date :** 22/12/2026
 **Décideurs :** Maxime Piquet (mainteneur)
 

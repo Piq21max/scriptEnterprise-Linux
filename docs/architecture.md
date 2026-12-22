@@ -1,6 +1,6 @@
 # Architecture de ConfigEL.sh
 
-> `ConfigDEB.sh` (Debian, Ubuntu) suit la même architecture : voir [configdeb.md](configdeb.md) et [ADR-008](adr/ADR-008-systemes-deb.md).
+> `ConfigDEB.sh` et `ConfigSUSE.sh` suivent la même architecture : voir [configdeb.md](configdeb.md), [configsuse.md](configsuse.md), [ADR-008](adr/ADR-008-systemes-deb.md) et [ADR-009](adr/ADR-009-suse-code-commun.md). Les fonctions communes viennent de `commun/fonctions.sh`.
 
 Ce document décrit comment le script est construit, ce qu'il garantit et où il est fragile. Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
 
@@ -62,11 +62,11 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 5. Le code retour résume l'exécution : 0 (OK), 1 (refus ou erreur bloquante), 2 (terminé avec avertissements), 130 (interruption).
 6. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
 
-## Évaluation (relecture de décembre 2026, versions 8.5 à 8.7)
+## Évaluation (relecture de décembre 2026, versions 8.5 à 8.8)
 
 **Points forts**
 
-- Couverture large et vérifiée : 14 systèmes réels en CI (Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 113 contrôles simulés (dont l'absence de toute modification en mode `-n`).
+- Couverture large et vérifiée : 15 systèmes réels en CI (Amazon Linux 2023, Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 121 contrôles simulés (dont l'absence de toute modification en mode `-n`).
 - Comportement prévisible : simulation sans root, relance sans effet de bord, code retour exploitable par Ansible ou un ordonnanceur.
 - Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés, consoles web restreintes par `--admin-source`, journal en `600`.
 

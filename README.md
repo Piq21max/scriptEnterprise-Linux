@@ -1,20 +1,25 @@
-# ConfigEL et ConfigDEB – post-installation de Linux
+# ConfigEL, ConfigDEB et ConfigSUSE – post-installation de Linux
 
 [![Tests](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/tests.yml)
 [![Systèmes réels](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-systems.yml)
 [![Installation réelle](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-install.yml)
 [![Debian et Ubuntu](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml)
+[![SUSE et openSUSE](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-suse.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-suse.yml)
+[![Conteneurs](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/conteneurs.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/conteneurs.yml)
 
-Deux scripts qui configurent une machine Linux fraîchement installée : dépôts, proxy, mises à jour (maintenant et automatiques ensuite), applications, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur.
+Trois scripts qui configurent une machine Linux fraîchement installée : dépôts, proxy, mises à jour (maintenant et automatiques ensuite), applications, versions de logiciels, firmware, Cockpit, services et pare-feu, outils d'intégration de l'hyperviseur.
 
 | Script | Systèmes | Version |
 |---|---|---|
-| [`ConfigEL.sh`](ConfigEL.sh) | famille Red Hat (rpm) : Fedora, RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS… | **8.7** |
-| [`ConfigDEB.sh`](ConfigDEB.sh) | Debian, Ubuntu et dérivés (deb), support par abonnement compris | **1.0** |
+| [`ConfigEL.sh`](ConfigEL.sh) | famille Red Hat (rpm) : Fedora, RHEL, AlmaLinux, Rocky, Oracle Linux, CentOS, Amazon Linux… | **8.8** |
+| [`ConfigDEB.sh`](ConfigDEB.sh) | Debian, Ubuntu et dérivés (deb), support par abonnement compris ; Proxmox protégé | **1.1** |
+| [`ConfigSUSE.sh`](ConfigSUSE.sh) | SUSE Linux Enterprise 15 et 16, openSUSE Leap 16 et Tumbleweed | **1.0** |
 
-Tous deux fonctionnent avec un **assistant interactif** (7 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur, un kickstart ou un preseed. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
+Pour les conteneurs (Alpine, Debian, UBI), des [modèles de Dockerfile](conteneurs/README.md) remplacent un script.
 
-> Licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md) – [documentation détaillée de ConfigDEB](docs/configdeb.md)
+Tous fonctionnent avec un **assistant interactif** (7 étapes de questions) ou **sans question** (`--yes`) pour Ansible, un ordonnanceur, un kickstart ou un preseed. Un **mode simulation** (`-n`) affiche tout ce qui serait fait, sans rien modifier.
+
+> Licence [MIT](LICENSE) – [nouveautés](CHANGELOG.md) – [architecture](docs/architecture.md) – détails : [ConfigDEB](docs/configdeb.md), [ConfigSUSE](docs/configsuse.md) – [validation sur VM](docs/validation-vm.md)
 
 ## Systèmes pris en charge
 
@@ -27,11 +32,13 @@ Tous deux fonctionnent avec un **assistant interactif** (7 étapes de questions)
 | CentOS 7, CentOS Linux 8, CentOS Stream 8 / 9 / 10 | – | yum / dnf |
 | AlmaLinux, Rocky Linux, Oracle Linux, Navy Linux… | 7 à 10 selon la distribution | yum / dnf |
 | Scientific Linux | 7 | yum |
-| Amazon Linux | 2 (fin de vie le 30/06/2026) | yum |
+| Amazon Linux | 2023 (jusqu'au 30/06/2029), 2 (fin de vie le 30/06/2026) | dnf / yum |
 
 Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-release` est reconnu.
 
-**Refusés**, avec un message explicite : systèmes immuables (Silverblue, Kinoite, CoreOS, bootc), Fedora < 22, Amazon Linux 2023, EL6 et antérieurs, distributions non Red Hat.
+**Refusés**, avec un message explicite : systèmes immuables (Silverblue, Kinoite, CoreOS, bootc), Fedora < 22, EL6 et antérieurs, hyperviseurs XCP-ng / XenServer, distributions non Red Hat.
+
+**Amazon Linux 2023** est un système serveur : pas d'applications de bureau ni de codecs, SPAL (hors support AWS) remplace EPEL, et PHP, Node.js, PostgreSQL et Java (Corretto) viennent d'AWS. Ses dépôts étant figés par version, le script vise la plus récente, sauf avec `--no-upgrade` ; les mises à jour automatiques rendent ce choix permanent.
 
 **Systèmes en fin de vie** : les dépôts disparus des miroirs sont redirigés vers les archives (CentOS 7 / 8 / Stream 8 → `vault.centos.org`, Scientific Linux 7 → répertoire `obsolete`, EPEL 7 → `archives.fedoraproject.org`). Ces dépôts sont figés : prévoir la migration.
 
@@ -44,13 +51,25 @@ Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-rele
 
 Le niveau de support est calculé à la date du jour ([dates de fin](docs/configdeb.md#versions-prises-en-charge)). L'abonnement n'est jamais activé sans demande (`--extended-support`). Les dérivés qui annoncent leur base (Linux Mint, LMDE, Pop!_OS…) sont acceptés mais non testés.
 
+**Proxmox** (VE, Backup Server, Mail Gateway) est détecté : pare-feu, noyau, Cockpit, Docker et redémarrage automatique y sont écartés, même demandés ([détails](docs/configdeb.md#proxmox)).
+
 **Refusés** : versions sans aucun support, Debian testing / unstable, Kali.
+
+### ConfigSUSE.sh
+
+| Support en cours | SUSE Linux Enterprise | openSUSE |
+|---|---|---|
+| Général | 15 SP7, 16.0, 16.1 | Leap 16.0 et 16.1, Tumbleweed |
+| Par abonnement (LTSS) | 15 SP4 à SP6 | – |
+
+Une SUSE Linux Enterprise doit être enregistrée auparavant (`SUSEConnect`). **Refusés** : versions sans support (Leap 15.6 compris), SLES 12, systèmes immuables. Détails : [docs/configsuse.md](docs/configsuse.md).
 
 ## Démarrage rapide
 
 ```bash
 S=ConfigEL.sh               # Fedora, RHEL, Alma, Rocky, Oracle Linux, CentOS...
 # S=ConfigDEB.sh            # Debian, Ubuntu
+# S=ConfigSUSE.sh           # SUSE Linux Enterprise, openSUSE
 curl -O "https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/main/$S"
 chmod +x "$S"
 
@@ -58,7 +77,7 @@ chmod +x "$S"
 sudo ./"$S"                 # 2. assistant interactif, puis exécution
 ```
 
-Sans question, par exemple pour un serveur derrière un proxy (mêmes options pour les deux scripts) :
+Sans question, par exemple pour un serveur derrière un proxy (mêmes options pour les trois scripts) :
 
 ```bash
 sudo ./"$S" --yes --profile server -p proxy.exemple.local:8080 \
@@ -106,6 +125,8 @@ Le script est **relançable** : ce qui est déjà en place est détecté et saut
 | Contrôle d'accès | SELinux, jamais assoupli | AppArmor, jamais assoupli |
 | Version suivante | Fedora (`--fedora-upgrade`) | non proposé |
 
+`ConfigSUSE.sh` utilise zypper, firewalld et un minuteur systemd ; ses [particularités](docs/configsuse.md#particularités) sont décrites à part.
+
 ## Mises à jour
 
 ### ConfigEL.sh
@@ -126,6 +147,11 @@ Mêmes options, avec ces différences :
 
 - `--upgrade` : `full` (défaut, `dist-upgrade`) · `safe` (`upgrade`, sans ajout ni suppression de paquet) · `security` · `none` ;
 - `--auto-updates` : si elles sont déjà actives (cas par défaut d'Ubuntu), elles sont conservées sauf demande contraire (`--no-auto-updates`) ;
+- `--auto-reboot` : `never` (défaut) · `when-needed`.
+
+### ConfigSUSE.sh
+
+- `--upgrade` : `full` (défaut) · `patch` (correctifs publiés) · `security` · `none` ; Tumbleweed se met toujours à jour en entier ;
 - `--auto-reboot` : `never` (défaut) · `when-needed`.
 
 `apt update` ne fait que rafraîchir la liste des paquets ; c'est `apt upgrade` qui les installe.
@@ -160,6 +186,8 @@ Mêmes options, avec ces différences :
 | `--kernel hwe\|backports` | noyau récent (Ubuntu LTS, Debian) |
 | `--hold LISTE` | paquets à figer (`--versionlock` accepté) |
 
+`ConfigSUSE.sh` ajoute `--firewall keep|enable`, `--no-modules` (SLE) et `--lock LISTE` ; il n'a ni `--php`, ni `--kernel`, ni l'application HashiCorp.
+
 Le mot de passe du proxy ne passe jamais en option (il serait visible dans `ps`) : variable `PROXY_PASS` ou question de l'assistant. Il est masqué dans l'affichage et dans le journal.
 
 ## Configuration
@@ -173,14 +201,15 @@ DEFAULT_PAC=""     # fichier PAC proposé pour l'interface graphique ; vide = au
 
 ## Journal et codes retour
 
-- Journal (droits 600) : `/var/log/configel/configel-AAAAMMJJ-HHMMSS.log` ou `/var/log/configdeb/configdeb-AAAAMMJJ-HHMMSS.log`.
+- Journal (droits 600) : `/var/log/configel/`, `/var/log/configdeb/` ou `/var/log/configsuse/`, un fichier par exécution.
 - Codes retour : `0` = OK, `1` = erreur bloquante, `2` = terminé avec avertissements, `130` = interrompu (Ctrl+C).
 
 ## Tests
 
 ```bash
 tests/run-tests.sh         # ConfigEL.sh
-tests/run-tests-deb.sh     # ConfigDEB.sh, et code commun aux deux scripts
+tests/run-tests-deb.sh     # ConfigDEB.sh, et code commun
+tests/run-tests-suse.sh    # ConfigSUSE.sh
 ```
 
 Le premier banc lance `ConfigEL.sh` en simulation sur une vingtaine de systèmes (Fedora 40 à 44, RHEL 7 / 9 / 10, Alma, Rocky, Oracle Linux, CentOS, Scientific Linux, Amazon Linux 2…), avec de fausses commandes `dnf`, `yum`, `rpm`, `curl`… Il vérifie aussi les refus, l'assistant et le masquage du mot de passe. Rien n'est installé ni modifié. Détails : [tests/README.md](tests/README.md).
@@ -193,7 +222,9 @@ Ils tournent automatiquement sur GitHub à chaque envoi (onglet **Actions**) : a
 
 **Debian et Ubuntu** : un workflow dédié ([real-deb.yml](.github/workflows/real-deb.yml)) lance `ConfigDEB.sh` dans les 13 images officielles : simulation, installation réelle, puis relance. Il tourne quand le script change, chaque samedi, ou à la demande. Ubuntu Pro n'est pas testé (il faudrait un jeton).
 
-Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible, et SELinux comme AppArmor sont inactifs. Ces parties sont vérifiées par le banc simulé ; un essai sur machine virtuelle reste nécessaire avant tout déploiement. Stratégie complète : [ADR-005](docs/adr/ADR-005-strategie-de-test.md).
+**SUSE et openSUSE** : même principe pour `ConfigSUSE.sh` ([real-suse.yml](.github/workflows/real-suse.yml)), dans six images officielles. **Amazon Linux 2023** fait partie des essais de `ConfigEL.sh`. Proxmox n'est vérifié qu'en simulation.
+
+Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement activés), il n'y a ni pare-feu, ni matériel, ni hyperviseur visible, et SELinux comme AppArmor sont inactifs. Ces parties sont vérifiées par le banc simulé ; un essai sur machine virtuelle reste nécessaire avant tout déploiement ([liste à suivre](docs/validation-vm.md)). Stratégie complète : [ADR-005](docs/adr/ADR-005-strategie-de-test.md).
 
 ## Prérequis
 
@@ -204,18 +235,27 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 
 - [CHANGELOG.md](CHANGELOG.md) : nouveautés et corrections de chaque version.
 - [docs/configdeb.md](docs/configdeb.md) : `ConfigDEB.sh` (Debian, Ubuntu), versions prises en charge et support par abonnement.
+- [docs/configsuse.md](docs/configsuse.md) : `ConfigSUSE.sh` (SUSE Linux Enterprise, openSUSE).
+- [docs/validation-vm.md](docs/validation-vm.md) : contrôles à faire sur machine virtuelle.
+- [conteneurs/](conteneurs/README.md) : modèles Alpine, Debian et UBI.
 - [docs/architecture.md](docs/architecture.md) : déroulement d'une exécution, structure du script, invariants, évaluation et limites connues.
-- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour, systèmes deb).
+- [docs/adr/](docs/adr/README.md) : décisions d'architecture (script unique, modèle d'exécution, sources logicielles, services / pare-feu / SELinux, tests, chaîne CI, mises à jour, systèmes deb, SUSE et code commun, périmètre).
 - [CONTRIBUTING.md](CONTRIBUTING.md) : conventions, ajout d'une application ou d'un système, tests à lancer.
 
 ## Historique
 
+### ConfigSUSE.sh
+
+- **1.0** – Première version : SUSE Linux Enterprise 15 SP4 à 16.1, openSUSE Leap 16 et Tumbleweed ([ADR-009](docs/adr/ADR-009-suse-code-commun.md)).
+
 ### ConfigDEB.sh
 
+- **1.1** – Détection et protection des systèmes Proxmox ([ADR-010](docs/adr/ADR-010-perimetre-des-systemes.md)).
 - **1.0** – Première version : Debian 9 à 13 et Ubuntu 14.04 à 26.10, support par abonnement compris ([ADR-008](docs/adr/ADR-008-systemes-deb.md)).
 
 ### ConfigEL.sh
 
+- **8.8** – Amazon Linux 2023 ; refus des hyperviseurs XCP-ng et XenServer, jusque-là pris pour des dérivés de CentOS.
 - **8.7** – Relecture intégrale : identifiants d'un proxy déjà enregistré masqués dans l'affichage et le journal ; à la relance, les mises à jour automatiques déjà actives sont conservées, ou vraiment désactivées avec `--no-auto-updates` ; adresses IPv4 mieux contrôlées ; dépôts Microsoft (Fedora) et ELRepo vérifiés comme les autres.
 - **8.6** – Pilotage complet des mises à jour : `--upgrade full|security|minimal|sync|none` (`--no-upgrade`), `--upgrade-exclude`, `--auto-updates no|check|download|security|all` (`--auto-security` conservée), `--auto-reboot`, `--auto-time` ; nouvelle étape « Mises à jour » dans l'assistant ([ADR-007](docs/adr/ADR-007-pilotage-mises-a-jour.md)).
 - **8.5** – Relecture intégrale du dépôt : décisions d'architecture documentées (ADR), vérifications réelles étendues à Oracle Linux 8 / 9 / 10, CentOS Stream 9 / 10 et CentOS 7 (EL7, yum). Correction trouvée grâce à elles : un dépôt tiers injoignable ne bloque plus les installations suivantes (il est ignoré, puis désactivé s'il a été ajouté par le script) ; nouvel essai automatique d'une installation en échec. Dépôts propres à CentOS Stream et Oracle Linux corrigés ; PostgreSQL y vient du module de la distribution (PGDG ne les prend plus en charge). Détail : [CHANGELOG.md](CHANGELOG.md).
@@ -226,7 +266,7 @@ Limites : dans un conteneur, systemd ne tourne pas (les services sont seulement 
 - **8.0** – Relecture complète et documentation de toutes les fonctions ; simulation sans root, gestion de Ctrl+C.
 - **2.0 à 7.0** – Assistant interactif (proxy, firmware), prise en charge d'EL7 à EL10 et de Fedora, dépôts tiers (Chrome, Edge, VS Code, Docker…), passage à la version suivante de Fedora, groupes de paquets et choix des versions.
 
-Les versions intermédiaires (2.0 à 8.6) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
+Les versions intermédiaires (2.0 à 8.7) sont conservées pour mémoire dans [historique/](historique/), avec le détail de chaque version.
 
 ## Sécurité
 

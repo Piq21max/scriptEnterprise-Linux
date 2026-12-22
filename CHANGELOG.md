@@ -2,6 +2,22 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
+## [ConfigSUSE 1.0, ConfigDEB 1.1, ConfigEL 8.8] – 22/12/2026
+
+### Ajouté
+- **`ConfigSUSE.sh` 1.0** : SUSE Linux Enterprise 15 SP4 à 16.1, openSUSE Leap 16.0 / 16.1 et Tumbleweed ([documentation](docs/configsuse.md), [ADR-009](docs/adr/ADR-009-suse-code-commun.md)).
+- **`ConfigDEB.sh` 1.1** : Proxmox détecté ; pare-feu, noyau, Cockpit, conteneurs, libvirt et redémarrage automatique écartés ; mise à jour annulée si elle supprimait des paquets de Proxmox ([ADR-010](docs/adr/ADR-010-perimetre-des-systemes.md)).
+- **`ConfigEL.sh` 8.8** : Amazon Linux 2023 (SPAL, versions d'AWS, `releasever=latest`).
+- **Modèles de conteneurs** Alpine, Debian slim et UBI, avec lancement durci et recherche de failles ([conteneurs/](conteneurs/README.md)).
+- Liste de contrôle pour la [validation sur machine virtuelle](docs/validation-vm.md).
+
+### Modifié
+- Code commun écrit une seule fois dans `commun/fonctions.sh` et recopié par `outils/commun.sh` ; `tests/check-common.sh` supprimé.
+- Essais réels de `ConfigEL.sh` lancés aussi sur les branches `version/**`.
+
+### Corrigé
+- `ConfigEL.sh` acceptait XCP-ng et XenServer comme des dérivés de CentOS : désormais refusés.
+
 ## [ConfigDEB 1.0] – 22/12/2026
 
 Nouveau script `ConfigDEB.sh` pour Debian et Ubuntu ([documentation](docs/configdeb.md), [ADR-008](docs/adr/ADR-008-systemes-deb.md)).

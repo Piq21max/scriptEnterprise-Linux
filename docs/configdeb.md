@@ -39,6 +39,21 @@ Rien n'est activé sans demande : `--extended-support`, ou la question de l'assi
 - **Option Legacy** (16.04) : activée si l'abonnement la comprend, sinon signalée. Sur **14.04**, le rattachement reste manuel (`ua attach`), son client n'acceptant le jeton qu'en argument.
 - **Debian ELTS** : dépôt de Freexian ajouté, empreinte de sa clé contrôlée. C'est une offre commerciale : voir [freexian.com/lts/extended](https://www.freexian.com/lts/extended/). Les dépôts Debian partis des miroirs sont redirigés vers `archive.debian.org`.
 
+## Proxmox
+
+Proxmox VE, Backup Server, Mail Gateway et Datacenter Manager s'annoncent comme une Debian ordinaire ; le script les reconnaît à leurs paquets et écarte ce qui pourrait les endommager, **même si une option le demande** :
+
+| Écarté | Raison |
+|---|---|
+| ufw | conflit avec le pare-feu de Proxmox |
+| Cockpit | il s'appuie sur NetworkManager, qui peut prendre la main sur les ponts réseau |
+| Docker, Podman | leurs règles réseau gênent celles des machines virtuelles : les installer dans une VM |
+| groupe `virtualization`, noyau de backports | ils remplaceraient les paquets de Proxmox |
+| redémarrage automatique | il arrêterait les machines virtuelles |
+| `--upgrade safe` | Proxmox demande `dist-upgrade` ; mise à jour annulée si elle supprimait un paquet de Proxmox |
+
+Les mises à jour automatiques se limitent aux correctifs de sécurité de Debian. Sans abonnement Proxmox, configurer d'abord le dépôt `pve-no-subscription` : le script le signale mais ne change pas vos dépôts. Vérifié en simulation seulement, pas encore sur un vrai hyperviseur.
+
 ## Différences avec ConfigEL.sh
 
 | Sujet | ConfigDEB.sh |
