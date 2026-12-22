@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  ConfigDEB.sh - Post-installation de Debian, d'Ubuntu et de leurs dérivés
-#  Version 1.0 - 12/2026                                     A exécuter en root
+#  Version 1.1 - 12/2026                                     A exécuter en root
 #  Dépôt   : https://github.com/Piq21max/scriptEnterprise-Linux  (licence MIT)
 #  Pendant de ConfigEL.sh (famille Red Hat) pour les systèmes à paquets deb.
 # -----------------------------------------------------------------------------
@@ -12,6 +12,7 @@
 #    - Ubuntu 22.04, 24.04, 26.04 LTS et 26.10 : support standard
 #    - Ubuntu 18.04, 20.04 LTS  : Ubuntu Pro (ESM)
 #    - Ubuntu 14.04, 16.04 LTS  : Ubuntu Pro + option Legacy
+#    - Proxmox VE, Backup Server, Mail Gateway : détectés, réglages risqués écartés
 #    - dérivés déclarant leur base (Linux Mint, LMDE, Pop!_OS...) : non testés
 #  Refusés (message explicite) : versions sans aucun support, Debian testing /
 #    unstable, Kali (distribution à publication continue), distributions non deb.
@@ -53,7 +54,7 @@
 # =============================================================================
 set -o pipefail   # échec d'un tube = échec de la commande
 
-readonly SCRIPT_VERSION="1.0"
+readonly SCRIPT_VERSION="1.1"
 
 # ===================== 1. CONFIGURATION (valeurs à adapter) =================
 DEFAULT_PROXY=""     # proposé par l'assistant ; utilisé par --yes si Internet ne répond pas en direct
@@ -130,7 +131,7 @@ WARNINGS=(); NOTICES=(); APT=()
 REBOOT_NEEDED=0; IS_VM=0; PROXY_SRC=""; START=$SECONDS
 FAMILY=""; REL=""; CODENAME=""; VER=0; DERIVED=0; PHASE=""; PHASE_END=""; APT_VER=0; LTS=0; ARCHIVED=0
 HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); SVC_MANUAL=(); TMP_HOLD=(); TMP_FILES=()
-EDGE_DONE=0; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
+EDGE_DONE=0; PROXMOX=""; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
 
@@ -402,6 +403,7 @@ svc_start() {
 # fw_open LIBELLÉ PORT/PROTO : ouvre un port dans ufw (règle gardée même s'il est
 # inactif), limité à ADMIN_SOURCE s'il est défini.
 fw_open() {
+  if [[ -n $PROXMOX ]]; then note "$1 : à ouvrir dans le pare-feu de Proxmox s'il est actif."; return 0; fi
   local port=${2%/*} proto=${2#*/}
   if systemctl is-active -q firewalld 2>/dev/null; then
     note "firewalld est actif : ouvrir soi-même $1 (firewall-cmd --permanent --add-port=$2)."; return 0
@@ -846,8 +848,48 @@ detect_system() {
   [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && command -v Xorg gnome-shell plasmashell >/dev/null 2>&1 && DETECTED_PROFILE=desktop
   [[ $PROFILE == auto ]] && PROFILE=$DETECTED_PROFILE
   detect_virt
+  detect_proxmox
   return 0
 }
+# detect_proxmox : les produits Proxmox s'annoncent comme une Debian ordinaire dans
+# os-release ; seuls leurs paquets les distinguent. PROXMOX = nom du produit, ou vide.
+detect_proxmox() {
+  local k
+  for k in "pve-manager|Proxmox VE" "proxmox-backup-server|Proxmox Backup Server" \
+           "pmg-api|Proxmox Mail Gateway" "proxmox-datacenter-manager|Proxmox Datacenter Manager"; do
+    installed "${k%%|*}" && { PROXMOX=${k#*|}; OS_NAME="$PROXMOX ($OS_NAME)"; return 0; }
+  done
+  return 0
+}
+# protect_proxmox : écarte ce qui peut couper le réseau, remplacer le noyau ou retirer
+# des paquets d'un hyperviseur. Appelée par apply_defaults, donc prioritaire sur les options.
+protect_proxmox() {
+  [[ -n $PROXMOX ]] || return 0
+  local g keep=""
+  note "$PROXMOX détecté : pare-feu, noyau, Cockpit et conteneurs laissés à Proxmox."
+  if [[ $FIREWALL == enable ]]; then note "--firewall enable refusé : ufw entre en conflit avec le pare-feu de Proxmox (Datacenter > Firewall)."; fi
+  FIREWALL=keep
+  if [[ -n $KERNEL_FLAVOR ]]; then note "Noyau $KERNEL_FLAVOR refusé : Proxmox fournit le sien."; KERNEL_FLAVOR=""; fi
+  # Cockpit s'appuie sur NetworkManager, qui prendrait la main sur les ponts réseau des VM
+  ENABLE_COCKPIT=0
+  for g in ${PKG_GROUPS//,/ }; do
+    if [[ $g == virtualization ]]; then note "Groupe virtualization refusé : ses paquets remplaceraient ceux de Proxmox."; else keep+="${keep:+,}$g"; fi
+  done
+  PKG_GROUPS=$keep
+  if [[ $UPGRADE_MODE == safe ]]; then
+    note "--upgrade safe remplacé par full : Proxmox demande dist-upgrade (upgrade laisse un système à moitié à jour)."; UPGRADE_MODE=full
+  fi
+  if [[ $AUTO_UPDATES == all ]]; then
+    note "Mises à jour automatiques limitées aux correctifs de sécurité de Debian : celles de Proxmox se font sous surveillance."; AUTO_UPDATES=security
+  fi
+  if [[ $AUTO_REBOOT != never ]]; then note "Redémarrage automatique refusé : il arrêterait les machines virtuelles."; AUTO_REBOOT=never; fi
+  if [[ $REBOOT == yes ]]; then note "--reboot refusé : arrêter ou migrer les machines virtuelles, puis redémarrer soi-même."; REBOOT=no; fi
+  if (( ! DRY_RUN )) && ! grep -rhsE '^[^#]*(pve|pbs|pmg|pdm)-no-subscription' "$APT_DIR/sources.list" "$APT_DIR/sources.list.d" >/dev/null; then
+    note "Dépôt Proxmox sans abonnement absent : sans clé d'abonnement, « apt update » échoue sur enterprise.proxmox.com (voir pve.proxmox.com/wiki/Package_Repositories)."
+  fi
+}
+# proxmox_removals : paquets Proxmox qu'un dist-upgrade supprimerait (dépôts mal réglés).
+proxmox_removals() { awk '/^Remv (proxmox|pve|pmg|pbs|qemu-server|lxc-pve)/ { print $2 }'; }
 # detect_virt : HYPERVISOR (kvm, vmware, microsoft, oracle, xen, parallels, amazon,
 # google...) et IS_VM, IS_CONTAINER. systemd-detect-virt d'abord, sinon fabricant et
 # modèle DMI (conteneurs, chroot). Un conteneur hérite du matériel de son hôte : il est
@@ -1134,6 +1176,7 @@ apply_defaults() {
     note "--auto-reboot ignoré : rien n'est installé automatiquement en mode « $AUTO_UPDATES »."; AUTO_REBOOT=never
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
+  protect_proxmox
   return 0
 }
 # recap : récapitulatif des choix (affiché avant confirmation, écrit dans le journal).
@@ -1245,6 +1288,7 @@ app_ok() {
     office|remmina|vlc) (( desk )) ;;
     keepassxc)   (( desk )) && [[ $VER != 1404 && $VER != 1604 && $VER != 9 ]] ;;
     nvidia)      (( desk )) && recent && has_gpu 0x10de ;;
+    podman|docker) [[ -z $PROXMOX ]] || return 1 ;;&   # leurs règles réseau gênent celles des VM : utiliser une VM
     podman)      if [[ $FAMILY == debian ]]; then (( VER >= 11 )); else (( VER >= 2204 )); fi ;;
     docker|hashicorp|grafana|netdata|gh) recent && [[ $ARCH == amd64 || $ARCH == arm64 ]] ;;
     admin|reseau|fail2ban) return 0 ;;
@@ -1656,6 +1700,13 @@ do_upgrade() {
     done
     if (( ${#TMP_HOLD[@]} )); then run apt-mark hold "${TMP_HOLD[@]}"; else info "Exclusions : aucun paquet installé ne correspond à $UPGRADE_EXCLUDE."; fi
   fi
+  if [[ -n $PROXMOX && $UPGRADE_MODE == full ]] && (( ! DRY_RUN )); then
+    n=$(LC_ALL=C apt-get -s dist-upgrade 2>/dev/null | proxmox_removals | paste -sd' ')
+    if [[ -n $n ]]; then
+      warn "Mise à jour annulée : elle supprimerait des paquets de Proxmox ($n). Corriger d'abord les dépôts."
+      release_holds; return 0
+    fi
+  fi
   case $UPGRADE_MODE in
     full) run "${APT[@]}" dist-upgrade ;;
     safe) run "${APT[@]}" upgrade ;;
@@ -1875,7 +1926,8 @@ do_checks() {
       (( n )) && warn "AppArmor a bloqué $n action(s) pendant l'exécution. Diagnostic : journalctl -k | grep DENIED"
     fi
   fi
-  if ! ufw status 2>/dev/null | grep -q '^Status: active' && ! systemctl is-active -q firewalld 2>/dev/null; then
+  if [[ -n $PROXMOX ]]; then :
+  elif ! ufw status 2>/dev/null | grep -q '^Status: active' && ! systemctl is-active -q firewalld 2>/dev/null; then
     (( IS_CONTAINER || DRY_RUN )) || note "Aucun pare-feu actif (--firewall enable pour activer ufw)."
   fi
   s=$(timedatectl show -p NTP --value 2>/dev/null)

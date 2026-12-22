@@ -169,6 +169,7 @@ echo "== Refus attendus (code 1)"
 run liste-invalide 1 alma9 RPM_RHEL=9 -- --packages 'nginx;id'
 run fedora21  1 fedora21 RPM_FEDORA=21 -- --no-apps
 run amzn2023  1 amzn2023 -- --no-apps
+run xcpng     1 xcpng    -- --no-apps
 run debian    1 debian   -- --no-apps
 run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -- --no-apps
 

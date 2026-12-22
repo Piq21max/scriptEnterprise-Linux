@@ -897,6 +897,8 @@ detect_system() {
     amzn)
       [[ ${VERSION_ID%%.*} == 2 ]] || die "Amazon Linux ${VERSION_ID:-?} : ni EL ni Fedora (dépôts propres à AWS), non pris en charge."
       FAMILY=amzn; el_m=7 ;;
+    xenenterprise|xcp-ng|xenserver)   # dom0 d'hyperviseur, déclaré « centos rhel fedora »
+      die "$OS_NAME est un hyperviseur : y ajouter des paquets peut l'empêcher de démarrer. Non pris en charge." ;;
     fedora) FAMILY=fedora ;;
     rhel|ol|centos) FAMILY=$OS_ID ;;
     *)  # dérivés : les macros rpm priment sur ID_LIKE

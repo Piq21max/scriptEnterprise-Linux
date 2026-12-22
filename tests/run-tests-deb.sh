@@ -59,6 +59,27 @@ run refus-perime 1 deb9 TODAY=2027-07-01 -- --no-apps
 run refus-app 1 deb13 -- --apps nimporte
 run refus-jeton 1 ub2004 UBUNTU_PRO_TOKEN='abc;id' -- --no-apps
 
+echo "== Proxmox"
+run pve 0 deb13 INSTALLED="pve-manager proxmox-ve" -- --firewall enable --kernel backports --upgrade safe --auto-updates all \
+  --auto-reboot when-needed --groups development,virtualization --apps docker,podman,grafana,admin --reboot
+expect pve 'Proxmox VE détecté'
+expect pve 'ufw --force enable|apt-get .* ufw' absent
+expect pve 'install .*(cockpit|docker-ce|podman|libvirt|qemu-system|linux-image)' absent
+expect pve 'dist-upgrade'
+expect pve 'build-essential'
+expect pve 'grafana'
+expect pve 'origin=\*|shutdown -r \+1.*simulation|\[simulation\] shutdown' absent
+expect deb13 'Proxmox' absent
+# shellcheck disable=SC1090
+got=$(source <(grep '^proxmox_removals()' "$SCRIPT"); proxmox_removals <<'L' | paste -sd' '
+Remv proxmox-ve [9.0.0]
+Remv libfoo1 [1.0]
+Inst pve-manager [9.0] (9.1 Proxmox:stable [amd64])
+Remv qemu-server [9.0]
+L
+)
+if [[ $got == "proxmox-ve qemu-server" ]]; then ok "garde-fou Proxmox"; else ko "garde-fou Proxmox : $got"; fi
+
 echo "== Support étendu"
 run elts 0 deb10 GONE="deb.debian.org/debian/dists/buster" -- --no-apps --extended-support
 expect elts 'archive\.debian\.org'

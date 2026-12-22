@@ -1,0 +1,6 @@
+NAME="XCP-ng"
+VERSION="8.3.0 (fichier de test)"
+ID="xenenterprise"
+ID_LIKE="centos rhel fedora"
+VERSION_ID="8.3.0"
+PRETTY_NAME="XCP-ng 8.3.0"
