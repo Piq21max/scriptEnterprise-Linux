@@ -209,7 +209,8 @@ pm_available() {
   zypper --non-interactive --quiet --no-refresh search --match-exact --type "$t" "$n" >/dev/null 2>&1
 }
 # pkg_install PAQUET[=version]... : zypper refuse toute la demande si un nom est
-# inconnu : les absents sont écartés avant, puis listés. Un échec est retenté une fois.
+# inconnu : les absents sont écartés avant, puis listés. Un échec est retenté
+# une fois, puis paquet par paquet : un conflit de dépendances ne prive pas des autres.
 pkg_install() {
   local p ok=() missing=() rc=0
   local cmd=(zyp install --auto-agree-with-licenses)
@@ -218,7 +219,12 @@ pkg_install() {
     if installed "$p" || pm_available "${p%%[=<>]*}"; then ok+=("$p"); else missing+=("$p"); fi
   done
   if (( ${#ok[@]} )) && ! try "${cmd[@]}" "${ok[@]}"; then
-    try zyp --quiet refresh; run "${cmd[@]}" "${ok[@]}" || rc=1
+    try zyp --quiet refresh
+    if (( ${#ok[@]} == 1 )); then run "${cmd[@]}" "${ok[@]}" || rc=1
+    elif ! try "${cmd[@]}" "${ok[@]}"; then      # un seul paquet en conflit bloque les autres
+      info "Installation paquet par paquet."
+      for p in "${ok[@]}"; do run "${cmd[@]}" "$p" || rc=1; done
+    fi
   fi
   if (( ${#missing[@]} )); then info "Indisponibles pour $REL (ignorés) : ${missing[*]}"; rc=1; fi
   return $rc

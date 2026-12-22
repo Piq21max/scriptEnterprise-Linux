@@ -44,7 +44,9 @@ list() { local f; f=$(grep -hE "$2" "$OUT/${3:-installation}.log" | sed -E 's/^[
   list "Avertissements à la relance" '\[AVERT\]' relance
   list "Paquets introuvables" 'Indisponibles pour'
   list "Remarques" 'Remarque :'
-  e=$(grep -hE '^ ?(Problem|Error|error:|File |Signature)|nothing provides|scriptlet failed|not found in|Abort' "$OUT/installation.log" | awk '!s[$0]++' | cut -c1-300 | head -n 30)
+  e=$(grep -hE -A7 '^Problem' "$OUT/installation.log" | awk '!s[$0]++' | cut -c1-300 | head -n 45)
+  [[ -n $e ]] && { echo; echo "**Conflits de dépendances (extrait)**"; echo; echo '```'; echo "$e"; echo '```'; }
+  e=$(grep -hE '^ ?(|Error|error:|File |Signature)|nothing provides|scriptlet failed|not found in|Abort' "$OUT/installation.log" | awk '!s[$0]++' | cut -c1-300 | head -n 30)
   [[ -n $e ]] && { echo; echo "**Erreurs de zypper (extrait)**"; echo; echo '```'; echo "$e"; echo '```'; }
   echo; echo '```'; zypper --non-interactive repos -u 2>/dev/null | cut -c1-220; echo '```'; echo
 } >"$S"
