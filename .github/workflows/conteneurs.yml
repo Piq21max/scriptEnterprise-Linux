@@ -1,0 +1,52 @@
+# Modèles de conteneurs (dossier conteneurs/) : construction, démarrage restreint et
+# recherche de failles connues avec Grype. Chaque samedi aussi : une image saine
+# aujourd'hui peut avoir une faille publiée demain.
+name: Modèles de conteneurs
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["conteneurs/**", "tests/conteneurs.sh", ".github/workflows/conteneurs.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["conteneurs/**", "tests/conteneurs.sh", ".github/workflows/conteneurs.yml"]
+  schedule:
+    - cron: "41 5 * * 6"     # chaque samedi à 05:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conteneurs-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  modele:
+    name: ${{ matrix.modele }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        modele: [alpine, debian, ubi]
+    env:
+      GRYPE: anchore/grype:v0.122.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Construction et essai
+        run: tests/conteneurs.sh "${{ matrix.modele }}"
+
+      # L'image est exportée : l'analyseur n'a pas accès au service Docker de l'hôte.
+      # --only-fixed : n'échoue que pour une faille grave dont le correctif existe.
+      - name: Recherche de failles (Grype)
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan"
+          docker save "modele-${{ matrix.modele }}:essai" -o "$RUNNER_TEMP/scan/image.tar"
+          chmod -R a+rX "$RUNNER_TEMP/scan"
+          docker pull -q "$GRYPE"; docker inspect -f '{{index .RepoDigests 0}}' "$GRYPE"
+          docker run --rm --cap-drop ALL --security-opt no-new-privileges -v "$RUNNER_TEMP/scan:/scan:ro" \
+            "$GRYPE" docker-archive:/scan/image.tar --only-fixed --fail-on high

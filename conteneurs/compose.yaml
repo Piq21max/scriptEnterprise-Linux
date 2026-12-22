@@ -1,0 +1,19 @@
+# Lancement durci, pour Docker Compose ou podman-compose :
+#   MODELE=alpine docker compose up --build
+services:
+  app:
+    build:
+      context: .
+      dockerfile: ${MODELE:-alpine}/Dockerfile
+    image: mon-app:${MODELE:-alpine}
+    ports: ["127.0.0.1:8080:8080"]        # accessible depuis la machine seulement
+    read_only: true                       # système de fichiers en lecture seule
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+    logging:                              # évite de remplir le disque de l'hôte
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

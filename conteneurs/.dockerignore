@@ -1,0 +1,3 @@
+# Tout est exclu, sauf ce qui doit entrer dans l'image (aucun secret copié par erreur)
+*
+!commun/app.py
