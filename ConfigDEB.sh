@@ -221,7 +221,8 @@ apt_init() {
 apt_ge() { (( APT_VER >= ${1%%.*} * 100 + ${1#*.} )); }
 # pm_available PAQUET : proposé par un dépôt actif (paquet réel, pas virtuel) ?
 pm_available() {
-  local c; c=$(LC_ALL=C apt-cache policy "$1" 2>/dev/null | sed -n 's/^  Candidate: //p' | head -n 1)
+  # nom exact exigé : apt prend « python3.12 » pour un motif si ce paquet n'existe pas
+  local c; c=$(LC_ALL=C apt-cache policy "$1" 2>/dev/null | awk -v p="$1:" '/^[^ ]/ {on = ($0 == p)} on && $1 == "Candidate:" {print $2; exit}')
   [[ -n $c && $c != "(none)" ]]
 }
 # pkg_install PAQUET[=version]... : apt refuse toute la transaction si un seul nom est
@@ -235,12 +236,26 @@ pkg_install() {
   done
   if (( ${#ok[@]} )); then
     if ! try "${APT[@]}" install "${ok[@]}"; then
-      try "${APT[@]}" -qq update; run "${APT[@]}" install "${ok[@]}" || rc=1
+      dpkg_repair
+      try "${APT[@]}" -qq update; run "${APT[@]}" install "${ok[@]}" || { rc=1; dpkg_repair; }
     fi
   fi
   if (( ${#missing[@]} )); then info "Indisponibles pour $REL (ignorés) : ${missing[*]}"; rc=1; fi
   return $rc
 }
+# dpkg_repair : un paquet dont la configuration échoue ferait échouer toutes les
+# commandes apt suivantes. Nouvel essai de configuration, sinon le paquet est retiré.
+dpkg_repair() {
+  local p bad=()
+  dpkg_broken | grep -q . || return 0
+  try dpkg --configure -a
+  mapfile -t bad < <(dpkg_broken)
+  (( ${#bad[@]} )) || return 0
+  for p in "${bad[@]}"; do warn "$p : configuration impossible, paquet retiré pour ne pas bloquer apt."; done
+  run dpkg --remove --force-remove-reinstreq "${bad[@]}"
+  try "${APT[@]}" -f install
+}
+dpkg_broken() { dpkg-query -W -f='${Status}|${Package}\n' 2>/dev/null | sed -n 's/^install [a-z]* \(half-configured\|half-installed\|unpacked\)|//p'; }
 # url_ok URL : vrai si l'URL répond. Sans curl (image minimale), passe par wget, puis
 # par l'outil de téléchargement d'apt.
 url_ok() {
@@ -321,7 +336,7 @@ repo_check() {
   local out cause i
   for i in 1 2; do
     out=$(LC_ALL=C "${APT[@]}" update -o Dir::Etc::sourcelist="$1" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 2>&1)
-    cause=$(grep -m1 -E '^(E:|Err:|W: (Failed|GPG error|An error))' <<<"$out" | cut -c1-240)
+    cause=$(grep -A1 -m1 -E '^(E:|Err:|W: (Failed|GPG error|An error))' <<<"$out" | tr '\n' ' ' | cut -c1-300)
     [[ -z $cause ]] && return 0
     (( i == 1 )) && sleep 5                         # panne passagère : second essai
   done
@@ -334,6 +349,7 @@ repo_check() {
 add_repo() {
   local name=$1 uri=${2%/} suite=$3 comps=$4 arch=${6:+arch=$6 } f="$APT_DIR/sources.list.d/$1.list" rel
   if repo_known "$uri"; then info "Dépôt déjà présent : $uri"; return 0; fi
+  if (( ! DRY_RUN )) && ! command -v curl >/dev/null 2>&1; then warn "$name : dépôt non ajouté, curl n'a pas pu être installé."; return 1; fi
   if [[ $suite == */ ]]; then rel="$uri/$suite"; else rel="$uri/dists/$suite/"; fi
   if ! url_ok "${rel}InRelease" && ! url_ok "${rel}Release"; then
     note "$name : l'éditeur ne publie pas pour $REL ($suite) ; ignoré."; return 1
@@ -1382,6 +1398,7 @@ do_groups() {
 }
 # ppa COMPTE/NOM : dépôt Launchpad (Ubuntu), s'il publie pour cette version.
 ppa() {
+  if (( VER < 1804 )); then note "ppa:$1 : plus rien de publié pour $REL ; ignoré."; return 1; fi
   if repo_known "launchpadcontent.net/$1/ubuntu"; then info "Dépôt déjà présent : ppa:$1"; return 0; fi
   url_ok "https://ppa.launchpadcontent.net/$1/ubuntu/dists/$CODENAME/Release" || { note "ppa:$1 : rien de publié pour $REL ; ignoré."; return 1; }
   installed software-properties-common || pkg_install software-properties-common
@@ -1391,8 +1408,8 @@ ppa() {
 ver_php() {
   if [[ $FAMILY == ubuntu ]]; then ppa ondrej/php || return 0
   else add_repo sury-php https://packages.sury.org/php "$CODENAME" main https://packages.sury.org/php/apt.gpg || return 0; fi
-  pkg_install "php$PHP_VER-cli" "php$PHP_VER-common" "php$PHP_VER-fpm"
-  note "PHP $PHP_VER : ajouter les extensions voulues (php$PHP_VER-mysql, php$PHP_VER-intl...)."
+  pkg_install "php$PHP_VER-cli" "php$PHP_VER-common" "php$PHP_VER-fpm" &&
+    note "PHP $PHP_VER : ajouter les extensions voulues (php$PHP_VER-mysql, php$PHP_VER-intl...)."
 }
 ver_node() {
   if ! recent; then note "Node.js $NODE_VER : NodeSource demande un système plus récent que $REL ; ignoré."; return 0; fi
@@ -1413,14 +1430,16 @@ ver_java() {
   if (( ${#tem[@]} )) && add_repo adoptium https://packages.adoptium.net/artifactory/deb "$CODENAME" main https://packages.adoptium.net/artifactory/api/gpg/key/public "$ARCH"; then
     pkg_install "${tem[@]}"
   fi
-  note "Java : choisir la version par défaut avec update-alternatives --config java."
+  command -v java >/dev/null 2>&1 && note "Java : choisir la version par défaut avec update-alternatives --config java."
 }
 # ver_python : versions de la distribution, sinon PPA deadsnakes (Ubuntu seulement).
 ver_python() {
   local v p=() lack=0
   for v in ${PYTHON_VERS//,/ }; do p+=("python$v" "python$v-venv"); (( DRY_RUN )) || pm_available "python$v" || lack=1; done
   if (( lack || DRY_RUN )) && [[ $FAMILY == ubuntu ]]; then ppa deadsnakes/ppa; fi
-  pkg_install "${p[@]}"
+  if (( lack )) && [[ $FAMILY == debian ]]; then
+    for v in ${PYTHON_VERS//,/ }; do pm_available "python$v" && pkg_install "python$v" "python$v-venv"; done
+  else pkg_install "${p[@]}"; fi
   (( lack )) && [[ $FAMILY == debian ]] && note "Python $PYTHON_VERS : Debian ne fournit que sa propre version ; voir uv ou pyenv pour les autres."
   return 0
 }
@@ -1488,7 +1507,7 @@ export no_proxy=\"$NO_PROXY_LIST\" NO_PROXY=\"$NO_PROXY_LIST\"" 644
 
 # do_archive (Debian) : une version ancienne quitte deb.debian.org pour
 # archive.debian.org. Chaque suite (principale, mises à jour, sécurité) est cherchée
-# aux deux endroits ; si l'une a bougé, les lignes debian.org sont remplacées par un
+# aux deux endroits ; si l'une est archivée, les lignes debian.org sont remplacées par un
 # fichier unique. Les archives n'étant plus signées à nouveau, leur date d'expiration
 # n'est pas contrôlée (option limitée à ces lignes) ; la signature l'est toujours.
 do_archive() {
@@ -1500,9 +1519,10 @@ do_archive() {
   (( COMPONENTS )) && comps+=" contrib non-free"
   for s in "debian $CODENAME" "debian $CODENAME-updates" "debian-security $sec"; do
     path="${s%% *}/dists/${s#* }/Release"
-    if url_ok "$live/$path"; then out+="deb $live/${s%% *} ${s#* } $comps"$'\n'
-    elif url_ok "$arch/$path"; then moved=1; out+="deb [check-valid-until=no] $arch/${s%% *} ${s#* } $comps"$'\n'
-    else moved=1; fi
+    # Archives d'abord : les miroirs gardent un temps l'index d'une suite dont les
+    # paquets ont déjà été retirés (vu sur bullseye-security)
+    if url_ok "$arch/$path"; then moved=1; out+="deb [check-valid-until=no] $arch/${s%% *} ${s#* } $comps"$'\n'
+    elif url_ok "$live/$path"; then out+="deb $live/${s%% *} ${s#* } $comps"$'\n'; fi
   done
   (( moved )) && [[ -n $out ]] || return 0
   step "Dépôts Debian archivés (archive.debian.org)"
@@ -1604,6 +1624,7 @@ deb ${opt}$uri $CODENAME-backports main contrib non-free$( (( VER >= 12 )) && ec
 
 # microsoft_repo : paquet de configuration officiel (dépôt « prod » : PowerShell, .NET...).
 microsoft_repo() {
+  (( VER == 1404 )) && { note "Dépôt Microsoft : inutilisable sur $REL (TLS trop ancien) ; ignoré."; return 0; }
   installed packages-microsoft-prod && { info "Déjà présent : packages-microsoft-prod"; return 0; }
   local u="https://packages.microsoft.com/config/$FAMILY/$VERSION_ID/packages-microsoft-prod.deb" t f
   url_ok "$u" || { note "Microsoft ne publie pas pour $REL ; ignoré."; return 0; }

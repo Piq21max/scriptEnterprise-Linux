@@ -47,6 +47,12 @@ list() { local f; f=$(grep -hE "$2" "$OUT/${3:-installation}.log" | sed -E 's/^[
   list "Remarques" 'Remarque :'
   e=$(grep -hE '^(E:|Err:|dpkg: error)|unmet|Depends: ' "$OUT/installation.log" | awk '!s[$0]++' | head -n 25)
   [[ -n $e ]] && { echo; echo "**Erreurs d'apt (extrait)**"; echo; echo '```'; echo "$e"; echo '```'; }
+  if (( ${#fail[@]} || r2 == 2 )); then
+    echo; echo "<details><summary>Contexte des erreurs</summary>"; echo; echo '```'
+    grep -hE -B12 'dpkg: error processing' "$OUT/installation.log" | head -n 60
+    grep -hE -A6 '^(Err:|W: Failed)' "$OUT/installation.log" | head -n 40
+    echo '```'; echo "</details>"
+  fi
   echo
 } >"$S"
 cat "$S"

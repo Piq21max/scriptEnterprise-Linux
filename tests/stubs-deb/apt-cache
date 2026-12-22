@@ -1,4 +1,4 @@
 #!/bin/bash
 # Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
 # Réglages par variables d'environnement : voir tests/README.md.
-echo "  Candidate: 1.0"
+echo "$2:"; echo "  Candidate: 1.0"
