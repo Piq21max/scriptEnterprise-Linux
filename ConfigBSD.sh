@@ -1042,12 +1042,14 @@ fw_load() {
   if [ "$OS" = NetBSD ]; then npfctl reload "$1" && { fw_active || npfctl start; }
   else pfctl -q -f "$1" && { fw_active || pfctl -q -e; }; fi
 }
-# fw_back : retour à l'état d'avant (pf arrêté, règles d'OpenBSD d'origine, npf arrêté).
+# fw_back FICHIER : retour à l'état d'avant. FICHIER est la configuration du système, pas
+# encore remplacée à ce moment ; le dossier de travail, lui, disparaît si la session est coupée.
 fw_back() {
-  case $OS in
-    FreeBSD) if [ "$FW_WAS" = 1 ]; then pfctl -q -f "$WORK/avant"; else pfctl -q -d; fi ;;
-    OpenBSD) pfctl -q -f "$WORK/avant" ;;
-    NetBSD)  if [ "$FW_WAS" = 1 ]; then npfctl reload "$WORK/avant"; else npfctl stop; fi ;;
+  case $OS:$FW_WAS in
+    FreeBSD:0) pfctl -q -d ;;
+    NetBSD:0)  npfctl stop ;;
+    NetBSD:*)  npfctl reload "$1" ;;
+    *)         pfctl -q -f "$1" ;;
   esac
 }
 # do_firewall : écrit, contrôle, charge, puis seulement rend permanent. En mode assistant,
@@ -1075,15 +1077,15 @@ do_firewall() {
     { warn "Règles refusées par le système : pare-feu inchangé."; return 0; }
   # État d'avant
   FW_WAS=0; if fw_active; then FW_WAS=1; fi
-  cp "$conf" "$WORK/avant" 2>/dev/null || [ "$FW_WAS" = 0 ] || { warn "$conf illisible : pare-feu inchangé."; return 0; }
-  fw_load "$WORK/regles" || { warn "Chargement refusé : état précédent rétabli."; fw_back; return 0; }
+  [ -r "$conf" ] || [ "$FW_WAS" = 0 ] || { warn "$conf illisible : pare-feu inchangé."; return 0; }
+  fw_load "$WORK/regles" || { warn "Chargement refusé : état précédent rétabli."; fw_back "$conf"; return 0; }
   if [ "$INTERACTIVE" = 1 ]; then
-    ( trap '' HUP; sleep 180; [ -e "$WORK/confirme" ] || fw_back ) >/dev/null 2>&1 </dev/null &
+    ( trap '' HUP; sleep 180; [ -e "$WORK/confirme" ] || fw_back "$conf" ) >/dev/null 2>&1 </dev/null &
     dog=$!
     echo "  Règles actives, pas encore permanentes. Ouvrir maintenant une SECONDE connexion SSH."
     echo "  Sans réponse d'ici 3 minutes, l'état précédent est rétabli."
     ask_yn ok "La seconde connexion fonctionne-t-elle ?" n
-    if [ "$ok" != 1 ]; then kill "$dog" 2>/dev/null; fw_back; warn "Pare-feu : état précédent rétabli, rien n'a été enregistré."; return 0; fi
+    if [ "$ok" != 1 ]; then kill "$dog" 2>/dev/null; fw_back "$conf"; warn "Pare-feu : état précédent rétabli, rien n'a été enregistré."; return 0; fi
     : > "$WORK/confirme"; kill "$dog" 2>/dev/null
     fw_load "$WORK/regles"                           # au cas où le délai venait d'expirer
   fi

@@ -22,10 +22,27 @@ passe() {
   if [ "$rc" = 0 ]; then ok "$nom : code 0"; else ko "$nom : code $rc"; grep -B 12 'AVERT' "$OUT/$nom.log"; fi
   if grep -nE 'ConfigBSD\.sh(\[[0-9]+\])?: |: not found|: no closing|parameter not set' "$OUT/$nom.log"; then ko "$nom : erreur du shell"; fi
 }
+regles() { if [ "$OS" = NetBSD ]; then npfctl show; else pfctl -s rules; fi 2>&1; }
+actif() { if [ "$OS" = NetBSD ]; then npfctl show 2>/dev/null | grep -q 'filtering:[[:space:]]*active'; else pfctl -s info 2>/dev/null | grep -q '^Status: Enabled'; fi; }
+# retour LIBELLÉ : session coupée pendant la confirmation du pare-feu. Les nouvelles règles
+# (reconnues à leur port 47123) doivent disparaître et le filtre retrouver son état d'avant.
+retour() {
+  a=non; if actif; then a=oui; fi
+  # shellcheck disable=SC2016  # texte du petit script, à ne pas développer ici
+  { sed -e '$d' -e 's/sleep 180/sleep 10/' ConfigBSD.sh
+    echo 'init_state; OS=$(uname -s); ARCH=$(uname -m); APPS=""; OPEN_PORTS=47123; ADMIN_SOURCE=""; FIREWALL=enable; INTERACTIVE=1
+WORK=$(mktemp -d /var/run/configbsd.XXXXXXXXXX); trap cleanup EXIT; trap on_interrupt INT TERM HUP; do_firewall 2>&1 | cat'; } > "$OUT/retour.sh"
+  ( sleep 40 | /bin/sh "$OUT/retour.sh" ) > "$OUT/retour.log" 2>&1 </dev/null &
+  sleep 6
+  if actif && regles | grep -q 47123; then ok "$1 : nouvelles règles actives, confirmation attendue"; else ko "$1 : règles non chargées"; cat "$OUT/retour.log"; fi
+  pkill -HUP -f "$OUT/retour.sh"; sleep 12
+  b=non; if actif; then b=oui; fi
+  if [ "$a" != "$b" ]; then ko "$1 : filtre actif avant : $a, après : $b"
+  elif [ "$b" = oui ] && regles | grep -q 47123; then ko "$1 : nouvelles règles toujours là"
+  else ok "$1 : session coupée, état d'avant rétabli (filtre actif : $b)"; fi
+}
 pare_feu() {      # règles chargées et filtre actif
-  if [ "$OS" = NetBSD ]; then npfctl show > "$OUT/regles.txt" 2>&1; grep -q 'filtering:[[:space:]]*active' "$OUT/regles.txt"
-  else pfctl -s rules > "$OUT/regles.txt" 2>&1; pfctl -s info 2>/dev/null | grep -q '^Status: Enabled'; fi
-  t "pare-feu actif" $?
+  regles > "$OUT/regles.txt"; actif; t "pare-feu actif" $?
   grep -qE 'port.* (= )?(22|ssh)' "$OUT/regles.txt"; t "SSH autorisé dans les règles chargées" $?
 }
 service_actif() {
@@ -49,6 +66,7 @@ case $STAGE in
     cmp LICENSE "$OUT/LICENSE"; t "README : téléchargement avec les outils du système" $?
     b=$(sed -n 's/^B=\([0-9a-f]*\).*/\1/p' README.md)
     if [ "$(sha256 -q ConfigBSD.sh)" = "$b" ]; then ok "README : empreinte de ConfigBSD.sh"; else ko "README : empreinte de ConfigBSD.sh"; fi
+    retour "pare-feu d'origine"
     set -- --apps admin,reseau,sudo,prometheus,netdata,nginx,bruteforce --groups development,security,server-tools \
       --php 8.4 --nodejs 24 --postgresql 18 --java 21 --python 3.13 --auto-updates all --auto-reboot when-needed \
       --auto-time 03:05 --firewall enable --open 80,443 --hardening --packages figlet,paquet-inexistant --no-reboot "$@"
@@ -62,6 +80,7 @@ case $STAGE in
     case $OS in FreeBSD) v='openjdk17' ;; OpenBSD) v='jdk%17' ;; *) v='nodejs>=20<21' ;; esac
     ( sed '$d' ConfigBSD.sh; echo "init_state; OS=$OS; ! installed '$v'" ) > "$OUT/version.sh"; /bin/sh "$OUT/version.sh"; t "autre version ($v) non confondue avec celle installée" $?
     pare_feu; cat "$OUT/regles.txt"
+    retour "pare-feu du script"; pare_feu
     if [ "$OS" = NetBSD ]; then
       ! grep -v -e '^#' -e '^https://' -e '^$' /usr/pkg/etc/pkgin/repositories.conf; t "dépôt de paquets en HTTPS seulement" $?
     fi
