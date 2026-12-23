@@ -13,3 +13,14 @@ updates:
     groups:
       actions-github:          # une seule demande pour toutes les actions à jour
         patterns: ["*"]
+  # Images de base des modèles de conteneurs (version et empreinte)
+  - package-ecosystem: docker
+    directories: ["/conteneurs/alpine", "/conteneurs/debian", "/conteneurs/ubi"]
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: "Conteneurs"
+    groups:
+      images-de-base:
+        patterns: ["*"]

@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+if [[ $1 == --version ]]; then echo "apt ${APT_V:-2.6.1} (amd64)"; exit 0; fi
+echo "    STUB> apt-get $*" >&2

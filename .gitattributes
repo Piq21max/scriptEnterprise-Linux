@@ -3,3 +3,4 @@
 *.sh text eol=lf
 tests/stubs/* text eol=lf
 tests/stubs-dnf5/* text eol=lf
+tests/stubs-deb/* text eol=lf

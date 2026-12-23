@@ -11,7 +11,7 @@ name: Systèmes réels (simulation)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "version/**"]
     paths: ["ConfigEL.sh", "tests/real-system.sh", ".github/workflows/real-systems.yml"]
   pull_request:
     paths: ["ConfigEL.sh", "tests/real-system.sh", ".github/workflows/real-systems.yml"]
@@ -46,6 +46,7 @@ jobs:
           - { id: ol10,     name: Oracle Linux 10, image: "oraclelinux:10",          expect: EL10, pm: dnf }
           - { id: stream9,  name: CentOS Stream 9,  image: "quay.io/centos/centos:stream9",  expect: EL9,  pm: dnf }
           - { id: stream10, name: CentOS Stream 10, image: "quay.io/centos/centos:stream10", expect: EL10, pm: dnf }
+          - { id: al2023,   name: Amazon Linux 2023, image: "public.ecr.aws/amazonlinux/amazonlinux:2023", expect: "Amazon Linux 2023", pm: dnf }
           - { id: fedora44, name: Fedora 44,      image: "fedora:44",  expect: "Fedora 44", pm: dnf5, extra: "--fedora-upgrade next" }
           - { id: fedora45, name: Fedora 45,      image: "fedora:45",  expect: "Fedora 45", pm: dnf5 }
     steps:

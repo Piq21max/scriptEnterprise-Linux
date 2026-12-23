@@ -1,4 +1,4 @@
-# Contribuer à ConfigEL
+# Contribuer
 
 Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une modification soit acceptée. Les raisons de ces règles sont détaillées dans [docs/adr/](docs/adr/README.md).
 
@@ -20,28 +20,56 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 3. Écrire `app_<clé>` : dépôt de l'éditeur avec `add_repo`, `pm_addrepo` ou `ensure_release` (le dépôt est alors vérifié, et désactivé avec un avertissement s'il ne répond pas pour cette version), installation avec `pkg_install`, puis `svc_enable` et `fw_open` si c'est un service réseau.
 4. Ajouter l'application aux listes `FULL` de `tests/run-tests.sh` et `tests/real-system.sh` (et `REAL` si elle s'installe en conteneur).
 
+## Code commun et empreintes
+
+Les fonctions de `commun/fonctions.sh` ne se modifient **que là**. Lancer ensuite `outils/commun.sh`, qui les recopie dans les scripts ; `outils/commun.sh --verifier` contrôle les copies (lancé par les bancs de test).
+
+Toute modification d'un script change son empreinte. Lancer donc, **dans cet ordre**, avant chaque envoi :
+
+```bash
+outils/commun.sh          # recopie le code commun
+outils/empreintes.sh      # inscrit versions et empreintes dans ConfigLinux.sh et README.md
+```
+
 ## Ajouter un système
 
 - Un dérivé qui déclare `ID_LIKE=rhel`, `centos` ou `fedora` est en général reconnu sans modification.
 - Sinon, adapter `detect_system` (section 10), ajouter un fichier `tests/os-release/<nom>` et un cas `run` dans `tests/run-tests.sh`.
+- `ConfigDEB.sh` : ajouter la version et ses trois dates à `support_info`, le numéro à `base_version`, un fichier `tests/os-release/`, et une ligne à la matrice de `real-deb.yml`.
+- `ConfigSUSE.sh` : ajouter la version et ses dates à `support_info`, un fichier `tests/os-release/`, et une ligne à la matrice de `real-suse.yml`.
 - S'il existe une image officielle, l'ajouter aux matrices de `real-systems.yml` et `real-install.yml`.
 
 ## Vérifier avant d'envoyer
 
 ```bash
 bash -n ConfigEL.sh
-shellcheck ConfigEL.sh tests/*.sh tests/stubs/* tests/stubs-dnf5/*
+outils/commun.sh --verifier && outils/empreintes.sh --verifier
+shellcheck Config*.sh commun/*.sh outils/*.sh tests/*.sh tests/stubs*/*
 tests/run-tests.sh
+tests/run-tests-deb.sh
+tests/run-tests-suse.sh
+tests/run-tests-linux.sh
+tests/conteneurs.sh alpine      # avec Docker
 # facultatif, avec Docker ou Podman :
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out rockylinux/rockylinux:9 \
   bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
-Les mêmes contrôles, et l'installation réelle sur quatorze systèmes, tournent sur GitHub à chaque envoi (onglet **Actions**).
+Les mêmes contrôles, et l'installation réelle sur 34 systèmes, ainsi que le lanceur sur 10 systèmes et derrière un proxy, tournent sur GitHub à chaque envoi (onglet **Actions**).
 
-## Version et historique
+## Publier une version
 
-Pour une nouvelle version : copier l'ancienne dans `historique/ConfigEL_vX.Y.sh`, compléter `historique/README.md`, puis mettre à jour `SCRIPT_VERSION` et l'en-tête du script, `CHANGELOG.md`, l'historique du `README.md` et les versions maintenues de `SECURITY.md`.
+La version du dépôt est celle de `ConfigLinux.sh` : année, mois, numéro (`2026.12.1`). Une version publiée ne se modifie pas : pour corriger, en publier une autre.
+
+1. Augmenter `SCRIPT_VERSION` dans `ConfigLinux.sh`, compléter `CHANGELOG.md`, lancer les deux outils ci-dessus, fusionner dans `main`.
+2. Poser l'étiquette : `git tag v2026.12.1 && git push origin v2026.12.1`. Le workflow **Publication** vérifie tout, signe l'attestation et crée une préversion.
+3. Dérouler la [validation sur machine virtuelle](docs/validation-vm.md), puis décocher « pre-release » sur la page de la version.
+
+Entre l'étape 1 et l'étape 2, le lanceur de `main` ne peut pas encore télécharger ses scripts : c'est normal.
+
+## Version d'un script et historique
+
+Pour une nouvelle version de `ConfigEL.sh` : copier l'ancienne dans `historique/ConfigEL_vX.Y.sh`, compléter `historique/README.md`, puis mettre à jour `SCRIPT_VERSION` et l'en-tête du script, `CHANGELOG.md`, `historique/README.md` et les versions maintenues de `SECURITY.md`.
 
 ## Mettre à jour ShellCheck dans la CI
 

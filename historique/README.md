@@ -21,4 +21,5 @@ Seule modification apportée à ces copies : l'adresse de l'ancien proxy d'entre
 | 8.4 | [ConfigEL_v8.4.sh](ConfigEL_v8.4.sh) | Services, pare-feu et SELinux (Cockpit, Netdata, Grafana, accès limité à un réseau) ; outils d'intégration des hyperviseurs (KVM, VMware, Hyper-V, VirtualBox, Xen) ; installation réelle vérifiée en CI. |
 | 8.5 | [ConfigEL_v8.5.sh](ConfigEL_v8.5.sh) | Relecture intégrale, décisions d'architecture (ADR), essais réels étendus à Oracle Linux, CentOS Stream et CentOS 7 ; un dépôt tiers injoignable ne bloque plus la suite ; PostgreSQL sur Oracle Linux et Stream ; dépôt Grafana corrigé pour Fedora 44. |
 | 8.6 | [ConfigEL_v8.6.sh](ConfigEL_v8.6.sh) | Pilotage complet des mises à jour (`--upgrade`, `--auto-updates`, `--auto-reboot`, `--auto-time`). |
-| 8.7 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [README principal](../README.md#historique). |
+| 8.7 | [ConfigEL_v8.7.sh](ConfigEL_v8.7.sh) | Relecture intégrale : identifiants d'un proxy enregistré masqués, relance des mises à jour automatiques corrigée, adresses mieux contrôlées. |
+| 8.8 | [../ConfigEL.sh](../ConfigEL.sh) | Version actuelle – voir le [journal des modifications](../CHANGELOG.md). |

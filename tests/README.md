@@ -1,4 +1,21 @@
-# Banc de test de ConfigEL.sh
+# Tests
+
+| Script | Banc simulé | Essai sur vrai système |
+|---|---|---|
+| `ConfigLinux.sh` | `run-tests-linux.sh` | `real-linux.sh` |
+| `ConfigEL.sh` | `run-tests.sh` | `real-system.sh` |
+| `ConfigDEB.sh` | `run-tests-deb.sh` | `real-deb.sh` |
+| `ConfigSUSE.sh` | `run-tests-suse.sh` | `real-suse.sh` |
+| `conteneurs/` | – | `conteneurs.sh` |
+
+## ConfigLinux.sh (lanceur)
+
+- `run-tests-linux.sh` rejoue les attaques contre lesquelles le lanceur se défend : script modifié, page d'erreur, fichier trop gros ou coupé, environnement piégé, `os-release` hostile, mot de passe visible. Il a une partie sans root et une partie en root (`--root`), avec un faux script enfant inoffensif.
+- `real-linux.sh` : téléchargement réel depuis GitHub dans un conteneur, y compris sur un réseau isolé derrière un proxy avec identifiant (`proxy_essai.py`).
+
+En root, le lanceur ignore les variables de test (`OS_RELEASE`, `PATH`, `TMPDIR`).
+
+## ConfigEL.sh
 
 `run-tests.sh` lance `ConfigEL.sh` en **simulation** (`-n`) en lui faisant croire qu'il tourne sur chaque distribution prise en charge. Aucune commande réelle de gestion de paquets n'est exécutée et aucun fichier système n'est modifié.
 
@@ -76,3 +93,25 @@ Pour le lancer soi-même avec Docker ou Podman, depuis la racine du dépôt :
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
+## ConfigDEB.sh (Debian, Ubuntu)
+
+- `run-tests-deb.sh` : banc simulé, même principe (fausses commandes dans `stubs-deb/`). Variables propres : `TODAY` (date simulée, pour les fins de support), `GONE` (morceaux d'URL à déclarer introuvables), `PRO=on` (machine rattachée à Ubuntu Pro), `APT_PROXY` (proxy déjà enregistré), `INSTALLED`, `AUTOUPD`, `VIRT`, `CONTAINER`.
+- `../outils/commun.sh --verifier` : copies du code commun à jour dans les quatre scripts.
+- `real-deb.sh` : simulation, installation réelle puis relance dans un conteneur jetable :
+
+```bash
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out debian:13 bash /src/tests/real-deb.sh "Debian 13" /out
+```
+
+## ConfigSUSE.sh (SUSE, openSUSE)
+
+- `run-tests-suse.sh` : banc simulé (fausses commandes dans `stubs-suse/`). Variables propres : `TODAY`, `GONE`, `SCC_FILE` (machine enregistrée si le fichier n'est pas vide), `ROOT_OPTS` (options de montage de la racine, `ro` = système immuable), `AUTOUPD`, `VIRT`, `CONTAINER`.
+- `real-suse.sh` : simulation, installation réelle, relance et programme de mise à jour quotidienne :
+
+```bash
+docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out registry.opensuse.org/opensuse/leap:16.1 bash /src/tests/real-suse.sh "Leap 16.1" /out
+```
+
+## Modèles de conteneurs
+
+`conteneurs.sh alpine|debian|ubi` construit le modèle, le démarre avec toutes les restrictions et contrôle compte, santé, réponse et arrêt.

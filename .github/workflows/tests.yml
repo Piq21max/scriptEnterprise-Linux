@@ -1,4 +1,4 @@
-# Vérification automatique de ConfigEL.sh à chaque envoi (push) et demande de fusion.
+# Vérification automatique des quatre scripts à chaque envoi (push) et demande de fusion.
 #  - shellcheck-et-simulation : analyse ShellCheck (version figée) puis banc de test
 #    complet en simulation (tests/run-tests.sh), sans root, sur Ubuntu.
 #  - bash-4-2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
@@ -43,10 +43,19 @@ jobs:
           shellcheck --version
 
       - name: Analyse des scripts de test
-        run: shellcheck tests/run-tests.sh tests/real-system.sh tests/stubs/* tests/stubs-dnf5/*
+        run: shellcheck tests/*.sh tests/stubs/* tests/stubs-dnf5/* tests/stubs-deb/* tests/stubs-suse/* outils/*.sh commun/*.sh
+
+      - name: Banc de test du lanceur ConfigLinux.sh (empreintes comprises, sans root puis en root)
+        run: tests/run-tests-linux.sh
 
       - name: Banc de test (analyse ShellCheck de ConfigEL.sh comprise)
         run: tests/run-tests.sh -v
+
+      - name: Banc de test de ConfigDEB.sh (et code commun)
+        run: tests/run-tests-deb.sh
+
+      - name: Banc de test de ConfigSUSE.sh
+        run: tests/run-tests-suse.sh
 
   bash-4-2:                 # identifiant sans point (règle de GitHub Actions)
     name: bash 4.2 (CentOS 7)
@@ -61,4 +70,4 @@ jobs:
       - name: Banc de test sous bash 4.2 (CentOS 7)
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src centos:7 \
-            bash -c 'bash --version | head -n 1 && useradd -m testeur && su testeur -c "bash /src/tests/run-tests.sh"'
+            bash -c 'bash --version | head -n 1 && useradd -m testeur && su testeur -c "bash /src/tests/run-tests.sh && bash /src/tests/run-tests-linux.sh" && bash /src/tests/run-tests-linux.sh --root'

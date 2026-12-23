@@ -1,0 +1,4 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+[[ $1 == showhold ]] || echo "    STUB> apt-mark $*" >&2

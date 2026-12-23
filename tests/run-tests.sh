@@ -168,7 +168,16 @@ expect fw-horsligne 'firewall-cmd --reload' absent
 echo "== Refus attendus (code 1)"
 run liste-invalide 1 alma9 RPM_RHEL=9 -- --packages 'nginx;id'
 run fedora21  1 fedora21 RPM_FEDORA=21 -- --no-apps
-run amzn2023  1 amzn2023 -- --no-apps
+run amzn2023  0 amzn2023 -- --apps chrome,docker,podman,hashicorp,grafana,netdata,gh,elrepo,admin,reseau,fail2ban --php 8.4 \
+  --nodejs 22 --postgresql 17 --java 21 --python 3.12 --kernel lt --modules ruby:3.3 --auto-updates security --auto-time 04:15 --profile desktop
+expect amzn2023 'install .*spal-release'
+expect amzn2023 'releasever=latest.* upgrade'
+expect amzn2023 'écriture de /etc/dnf/vars/releasever'
+expect amzn2023 'epel-release|remirepo|rpmfusion|download.docker.com|google-chrome|module enable|elrepo-release|flathub' absent
+expect amzn2023 'java-21-amazon-corretto'
+run al2023-fige 0 amzn2023 -- --no-apps --no-upgrade
+expect al2023-fige 'releasever=latest ' absent
+run xcpng     1 xcpng    -- --no-apps
 run debian    1 debian   -- --no-apps
 run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -- --no-apps
 

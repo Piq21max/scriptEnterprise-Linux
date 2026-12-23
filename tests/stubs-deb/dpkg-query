@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+# INSTALLED = paquets considérés comme installés
+for p in "$@"; do :; done
+for i in $INSTALLED; do
+  # shellcheck disable=SC2053  # motif voulu
+  [[ $i == $p ]] || continue
+  if [[ $* == *Package* ]]; then echo "$i install ok installed"; else echo "install ok installed"; fi; ok=1
+done
+[[ $ok ]]

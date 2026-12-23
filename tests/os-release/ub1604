@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 16.04 LTS"
+NAME="Ubuntu"
+VERSION_ID="16.04"
+VERSION="16.04 (xenial)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=xenial

@@ -1,0 +1,9 @@
+#!/bin/bash
+# Fausse commande pour les tests de ConfigDEB.sh : simule, sans rien modifier.
+# Réglages par variables d'environnement : voir tests/README.md.
+# GONE = morceaux d'URL à déclarer introuvables (404) ; CURL_DIRECT=fail = pas d'accès direct.
+[[ " $* " == *" -K "* ]] && cat >/dev/null
+url=${*: -1}
+if [[ " $* " == *" --noproxy "* && ${CURL_DIRECT:-ok} == fail ]]; then printf 000; exit 28; fi
+for g in $GONE; do [[ $url == *"$g"* ]] && { printf 404; exit 0; }; done
+printf 200

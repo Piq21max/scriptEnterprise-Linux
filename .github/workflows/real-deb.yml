@@ -1,0 +1,77 @@
+# ConfigDEB.sh dans les images officielles de toutes les versions de Debian et
+# d'Ubuntu encore maintenues, abonnements compris : simulation, installation réelle,
+# puis relance, dans un conteneur jetable.
+# Limites : pas de systemd actif, de pare-feu, d'AppArmor ni d'hyperviseur dans un
+# conteneur ; Ubuntu Pro n'est pas testé (il faudrait un jeton d'abonnement).
+# Lancé quand le script change, chaque samedi, ou à la demande.
+# Actions épinglées par empreinte de commit ; Dependabot les met à jour.
+name: Systèmes réels (Debian et Ubuntu)
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["ConfigDEB.sh", "tests/real-deb.sh", ".github/workflows/real-deb.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["ConfigDEB.sh", "tests/real-deb.sh", ".github/workflows/real-deb.yml"]
+  schedule:
+    - cron: "23 4 * * 6"     # chaque samedi à 04:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deb-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  installation:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: debian9, name: "Debian 9", image: "debian:9", extra: "--extended-support" }
+          - { id: debian10, name: "Debian 10", image: "debian:10", extra: "--extended-support" }
+          - { id: debian11, name: "Debian 11", image: "debian:11", extra: "--extended-support" }
+          - { id: debian12, name: "Debian 12", image: "debian:12" }
+          - { id: debian13, name: "Debian 13", image: "debian:13" }
+          - { id: ubuntu1404, name: "Ubuntu 14.04", image: "ubuntu:14.04" }
+          - { id: ubuntu1604, name: "Ubuntu 16.04", image: "ubuntu:16.04" }
+          - { id: ubuntu1804, name: "Ubuntu 18.04", image: "ubuntu:18.04" }
+          - { id: ubuntu2004, name: "Ubuntu 20.04", image: "ubuntu:20.04" }
+          - { id: ubuntu2204, name: "Ubuntu 22.04", image: "ubuntu:22.04" }
+          - { id: ubuntu2404, name: "Ubuntu 24.04", image: "ubuntu:24.04" }
+          - { id: ubuntu2604, name: "Ubuntu 26.04", image: "ubuntu:26.04" }
+          - { id: ubuntu2610, name: "Ubuntu 26.10", image: "ubuntu:26.10" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installation dans ${{ matrix.image }}
+        env:
+          IMAGE: ${{ matrix.image }}
+          EXPECT: ${{ matrix.name }}
+          EXTRA: ${{ matrix.extra }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          # shellcheck disable=SC2086  # EXTRA : options supplémentaires, découpage voulu
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
+            bash /src/tests/real-deb.sh "$EXPECT" /out $EXTRA
+
+      - name: Résumé
+        if: always()
+        run: cat "$RUNNER_TEMP/out/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+      - name: Journal complet
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deb-${{ matrix.id }}
+          path: ${{ runner.temp }}/out/
+          retention-days: 14
+          if-no-files-found: ignore

@@ -1,0 +1,6 @@
+NAME="openSUSE Tumbleweed"
+VERSION="20261220 (fichier de test)"
+ID="opensuse-tumbleweed"
+ID_LIKE="opensuse suse"
+VERSION_ID="20261220"
+PRETTY_NAME="openSUSE Tumbleweed"

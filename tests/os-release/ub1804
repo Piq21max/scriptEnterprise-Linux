@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 18.04 LTS"
+NAME="Ubuntu"
+VERSION_ID="18.04"
+VERSION="18.04 (bionic)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=bionic

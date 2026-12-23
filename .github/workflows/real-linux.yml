@@ -1,0 +1,83 @@
+# Lanceur ConfigLinux.sh en root dans les images officielles : téléchargement réel depuis
+# GitHub, vérification, puis script adapté en simulation. Le second job reproduit un réseau
+# d'entreprise : conteneur sans accès direct, proxy avec identifiant.
+name: Lanceur (systèmes réels)
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["Config*.sh", "tests/real-linux.sh", "tests/run-tests-linux.sh", "tests/proxy_essai.py", ".github/workflows/real-linux.yml"]
+  schedule:
+    - cron: "11 4 * * 0"     # chaque dimanche à 04:11 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lanceur-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  systeme:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "CentOS 7 (curl 7.29)", image: "centos:7", want: ConfigEL }
+          - { name: "Rocky Linux 10", image: "rockylinux/rockylinux:10", want: ConfigEL }
+          - { name: "Fedora 45", image: "registry.fedoraproject.org/fedora:45", want: ConfigEL }
+          - { name: "Amazon Linux 2023", image: "public.ecr.aws/amazonlinux/amazonlinux:2023", want: ConfigEL }
+          - { name: "Debian 13 (wget seul)", image: "debian:13", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y wget ca-certificates" }
+          - { name: "Debian 12", image: "debian:12", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
+          - { name: "Ubuntu 16.04", image: "ubuntu:16.04", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
+          - { name: "Ubuntu 26.04", image: "ubuntu:26.04", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
+          - { name: "openSUSE Leap 16.1", image: "registry.opensuse.org/opensuse/leap:16.1", want: ConfigSUSE }
+          - { name: "SLE 15.7", image: "registry.suse.com/bci/bci-base:15.7", want: ConfigSUSE }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lanceur en root
+        env:
+          IMAGE: ${{ matrix.image }}
+          WANT: ${{ matrix.want }}
+          PREP: ${{ matrix.prep }}
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -e WANT="$WANT" -e REF="$GITHUB_SHA" -e PREP="${PREP:-true}" "$IMAGE" \
+            bash -c 'eval "$PREP" >/dev/null 2>&1 || echo "préparation en échec"; bash /src/tests/real-linux.sh "$WANT" "$REF"'
+
+  proxy:
+    name: Réseau d'entreprise (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "curl, Rocky Linux 9", image: "rockylinux/rockylinux:9", want: ConfigEL, prep: "true" }
+          - { name: "wget, Debian 13", image: "debian:13", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y wget ca-certificates" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Conteneur isolé derrière un proxy avec identifiant
+        env:
+          IMAGE: ${{ matrix.image }}
+          WANT: ${{ matrix.want }}
+          PREP: ${{ matrix.prep }}
+          PROXY_PASS: 'Essai "2026" \ é='      # mot de passe d'essai, sans valeur
+        run: |
+          docker run --name prep "$IMAGE" bash -c "$PREP" >/dev/null 2>&1
+          docker commit prep essai:local >/dev/null
+          docker network create --internal isole >/dev/null
+          gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' isole)
+          python3 tests/proxy_essai.py 3128 "essai:$PROXY_PASS" > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          sleep 1; rc=0
+          docker run --rm --network isole -v "$PWD:/src:ro" -e PROXY_PASS essai:local \
+            bash /src/tests/real-linux.sh "$WANT" "$GITHUB_SHA" "$gw:3128" || rc=$?
+          echo "Journal du proxy :"; cat "$RUNNER_TEMP/proxy.log"
+          exit "$rc"

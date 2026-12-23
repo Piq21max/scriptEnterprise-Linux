@@ -1,0 +1,7 @@
+PRETTY_NAME="Ubuntu 14.04 LTS"
+NAME="Ubuntu"
+VERSION_ID="14.04"
+VERSION="14.04 (trusty)"
+ID=ubuntu
+ID_LIKE=debian
+UBUNTU_CODENAME=trusty

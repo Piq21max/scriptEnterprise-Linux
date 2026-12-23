@@ -2,6 +2,44 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
+## [2026.12.1] – 23/12/2026
+
+Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.1, `ConfigEL.sh` 8.8, `ConfigDEB.sh` 1.1 et `ConfigSUSE.sh` 1.0.
+
+### Ajouté
+- **`ConfigLinux.sh`** : lanceur unique. Il reconnaît le système, règle le proxy, vérifie l'empreinte du script adapté puis le lance ([documentation](docs/lanceur.md), [ADR-011](docs/adr/ADR-011-lanceur.md)).
+- Versions publiées avec sommes de contrôle et attestation signée.
+- **`ConfigSUSE.sh` 1.0** : SUSE Linux Enterprise 15 SP4 à 16.1, openSUSE Leap 16.0 / 16.1 et Tumbleweed ([documentation](docs/configsuse.md), [ADR-009](docs/adr/ADR-009-suse-code-commun.md)).
+- **`ConfigDEB.sh` 1.1** : Proxmox détecté ; pare-feu, noyau, Cockpit, conteneurs, libvirt et redémarrage automatique écartés ; mise à jour annulée si elle supprimait des paquets de Proxmox ([ADR-010](docs/adr/ADR-010-perimetre-des-systemes.md)).
+- **`ConfigEL.sh` 8.8** : Amazon Linux 2023 (SPAL, versions d'AWS, `releasever=latest`).
+- **Modèles de conteneurs** Alpine, Debian slim et UBI, avec lancement durci et recherche de failles ([conteneurs/](conteneurs/README.md)).
+- Liste de contrôle pour la [validation sur machine virtuelle](docs/validation-vm.md).
+
+### Modifié
+- README réécrit autour du lanceur ; détail de `ConfigEL.sh` déplacé dans [docs/configel.md](docs/configel.md).
+- Code commun écrit une seule fois dans `commun/fonctions.sh` et recopié par `outils/commun.sh` ; `tests/check-common.sh` supprimé.
+- Essais réels de `ConfigEL.sh` lancés aussi sur les branches `version/**`.
+
+### Sécurité (trois scripts)
+- Un retour à la ligne dans le mot de passe du proxy pouvait ajouter une option à la commande `curl`.
+- `umask 022` imposé : les droits des fichiers et dossiers créés ne dépendent plus du réglage de root, souvent restrictif sur un serveur durci.
+- Mot de passe du proxy reçu par variable : il n'est plus transmis aux programmes lancés.
+- Simulation sans root : dossier de journal privé, au lieu d'un nom prévisible dans `/tmp`.
+- Un script tronqué, ou modifié pendant son exécution, n'est plus exécuté en partie.
+
+### Corrigé
+- `/usr/sbin` et `/sbin` ajoutés au chemin : `su` sans tiret les oublie sur Debian.
+- `ConfigEL.sh` acceptait XCP-ng et XenServer comme des dérivés de CentOS : désormais refusés.
+
+## [ConfigDEB 1.0] – 22/12/2026
+
+Nouveau script `ConfigDEB.sh` pour Debian et Ubuntu ([documentation](docs/configdeb.md), [ADR-008](docs/adr/ADR-008-systemes-deb.md)).
+
+- Debian 9 à 13 et Ubuntu 14.04 à 26.10, support par abonnement compris : ELTS de Freexian, Ubuntu Pro (ESM) et option Legacy. Versions sans aucun support refusées.
+- Mêmes fonctions que `ConfigEL.sh` : assistant, proxy, applications, versions, mises à jour pilotées, Cockpit, outils invité, firmware, Flatpak ; plus `--firewall enable` (ufw, SSH autorisé d'abord).
+- 56 fonctions communes aux deux scripts, dont l'égalité est vérifiée à chaque envoi.
+- Essais réels (simulation, installation, relance) dans les 13 images officielles.
+
 ## [8.7] – 22/12/2026
 
 Relecture intégrale du script, des tests, des workflows et de la documentation.
