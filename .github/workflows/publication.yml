@@ -13,6 +13,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash                # avec « pipefail », absent du réglage par défaut
+
 concurrency:
   group: publication
   cancel-in-progress: false
@@ -36,7 +40,7 @@ jobs:
         run: |
           outils/commun.sh --verifier
           outils/empreintes.sh --verifier
-          for b in run-tests run-tests-deb run-tests-suse run-tests-linux; do tests/$b.sh | tail -n 1; done
+          for b in run-tests run-tests-deb run-tests-suse run-tests-linux; do tests/$b.sh; done
 
   publier:
     name: Publication
