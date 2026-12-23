@@ -9,13 +9,20 @@ Script lancé par [`ConfigLinux.sh`](../README.md) sur les systèmes à paquets 
 | Fedora (et dérivés : Nobara…) | 22 et suivantes | dnf 4 jusqu'à la 40, dnf5 à partir de la 41 |
 | RHEL | 7 à 10 | yum (7), dnf (8 à 10) |
 | CentOS 7, CentOS Linux 8, CentOS Stream 8 / 9 / 10 | – | yum / dnf |
-| AlmaLinux, Rocky Linux, Oracle Linux, Navy Linux… | 7 à 10 selon la distribution | yum / dnf |
+| AlmaLinux, Rocky Linux, Oracle Linux, CloudLinux… | 7 à 10 selon la distribution | yum / dnf |
 | Scientific Linux | 7 | yum |
 | Amazon Linux | 2023 (jusqu'au 30/06/2029), 2 (fin de vie le 30/06/2026) | dnf / yum |
 
-Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-release` est reconnu.
+Tout dérivé déclarant `ID_LIKE=rhel`, `centos` ou `fedora` dans `/etc/os-release` est reconnu, à condition d'utiliser vraiment les paquets de cette base.
 
-**Refusés**, avec un message explicite : systèmes immuables (Silverblue, Kinoite, CoreOS, bootc), Fedora < 22, EL6 et antérieurs, hyperviseurs XCP-ng / XenServer, distributions non Red Hat.
+**Refusés**, avec un message explicite :
+
+- systèmes immuables (Silverblue, Kinoite, CoreOS, bootc), Fedora < 22, EL6 et antérieurs ;
+- hyperviseurs et systèmes administrés autrement : XCP-ng, XenServer, Virtuozzo, Qubes OS, NethServer, ClearOS ;
+- distributions proches mais avec leurs propres dépôts : Azure Linux, Photon OS, openEuler, Anolis, Alibaba Cloud Linux, TencentOS, OpenCloudOS, Mageia, OpenMandriva ;
+- distributions non Red Hat.
+
+**CloudLinux** garde son noyau : `--kernel` et ELRepo y sont écartés. **AlmaLinux Kitten** est une préversion : à réserver aux essais.
 
 **Amazon Linux 2023** est un système serveur : pas d'applications de bureau ni de codecs, SPAL (hors support AWS) remplace EPEL, et PHP, Node.js, PostgreSQL et Java (Corretto) viennent d'AWS. Ses dépôts étant figés par version, le script vise la plus récente, sauf avec `--no-upgrade` ; les mises à jour automatiques rendent ce choix permanent.
 

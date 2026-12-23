@@ -1,6 +1,6 @@
 # Architecture
 
-Un lanceur choisit, vérifie et exécute l'un de trois scripts autonomes. Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
+Sur Linux, un lanceur choisit, vérifie et exécute l'un de trois scripts autonomes. Sur les BSD, un script `sh` séparé fait tout ([plus bas](#configbsdsh)). Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
 
 ```mermaid
 flowchart TD
@@ -19,11 +19,12 @@ flowchart TD
 |---|---|
 | `ConfigLinux.sh` | point d'entrée ; ne modifie rien ([ADR-011](adr/ADR-011-lanceur.md)) |
 | `ConfigEL.sh`, `ConfigDEB.sh`, `ConfigSUSE.sh` | font le travail, chacun pour sa famille ([ADR-008](adr/ADR-008-systemes-deb.md), [ADR-009](adr/ADR-009-suse-code-commun.md)) |
+| `ConfigBSD.sh` | FreeBSD, OpenBSD, NetBSD ; son propre point d'entrée ([ADR-012](adr/ADR-012-bsd.md)) |
 | `commun/fonctions.sh` | source unique des fonctions partagées, recopiées par `outils/commun.sh` |
 | `outils/empreintes.sh` | inscrit versions et empreintes dans le lanceur et le README |
 | `conteneurs/` | modèles de Dockerfile ([ADR-010](adr/ADR-010-perimetre-des-systemes.md)) |
 
-## Différences entre les scripts
+## Différences entre les scripts Linux
 
 | Sujet | ConfigEL.sh | ConfigDEB.sh | ConfigSUSE.sh |
 |---|---|---|---|
@@ -36,7 +37,21 @@ flowchart TD
 | Contrôle d'accès | SELinux, jamais assoupli | AppArmor, jamais assoupli | SELinux (16) ou AppArmor (15), jamais assouplis |
 | Version suivante | Fedora (`--fedora-upgrade`) | non proposé | non proposé |
 
-La suite prend `ConfigEL.sh` pour exemple ; les deux autres scripts sont construits de la même façon.
+## ConfigBSD.sh
+
+Mêmes étapes et mêmes invariants que les scripts Linux, réécrits en `sh` : bash, systemd et les commandes GNU n'existent pas sur un BSD.
+
+| Sujet | FreeBSD | OpenBSD | NetBSD |
+|---|---|---|---|
+| Correctifs du système | `freebsd-update`, ou `pkg` si la base est en paquets | `syspatch`, `fw_update` | aucun entre deux versions |
+| Paquets | `pkg` | `pkg_add` | `pkgin` |
+| Pare-feu | pf | pf | npf |
+| Services | `sysrc`, `service` | `rcctl` | `/etc/rc.conf.d`, `service` |
+| Identifiant du proxy | `HTTP_PROXY_AUTH` | dans `http_proxy` | les deux, selon l'outil |
+
+Le risque principal est de couper la session SSH de l'administrateur en activant le pare-feu. Trois protections : règles SSH sans état, contrôle avant chargement, retour automatique en mode assistant.
+
+La suite prend `ConfigEL.sh` pour exemple ; les deux autres scripts Linux sont construits de la même façon.
 
 ## ConfigEL.sh en détail
 

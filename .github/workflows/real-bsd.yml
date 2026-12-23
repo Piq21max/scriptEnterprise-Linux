@@ -8,10 +8,10 @@ name: Systèmes réels (BSD)
 on:
   push:
     branches: [main, "version/**"]
-    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", ".github/workflows/real-bsd.yml"]
+    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", "tests/proxy_essai.py", ".github/workflows/real-bsd.yml"]
   pull_request:
     branches: [main]
-    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", ".github/workflows/real-bsd.yml"]
+    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", "tests/proxy_essai.py", ".github/workflows/real-bsd.yml"]
   schedule:
     - cron: "37 4 * * 0"     # chaque dimanche à 04:37 UTC
   workflow_dispatch:

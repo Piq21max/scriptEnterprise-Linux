@@ -32,7 +32,7 @@ Les protections de Proxmox passent avant les options données : la règle « l'o
 
 - Plus simple : aucun réglage dangereux par inadvertance sur un hyperviseur.
 - Plus difficile : une nouvelle version d'image à suivre (Dependabot s'en charge).
-- À revoir : Azure Linux 4, si le besoin apparaît.
+- Azure Linux 4 : examinée depuis, refusée ([ADR-012](ADR-012-bsd.md)).
 
 ## Actions
 

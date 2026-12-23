@@ -43,6 +43,12 @@ fin() { echo; if [ "$N" = 0 ]; then echo "Résultat : réussi."; exit 0; fi; ech
 echo "== $(uname -srm), étape « $STAGE »"
 case $STAGE in
   avant)
+    # Commandes du démarrage rapide du README : téléchargement et contrôle de l'empreinte
+    u=https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/main/LICENSE
+    ( cd "$OUT" && rm -f LICENSE && if [ "$OS" = FreeBSD ]; then fetch "$u"; else ftp "$u"; fi ) </dev/null >/dev/null 2>&1
+    cmp LICENSE "$OUT/LICENSE"; t "README : téléchargement avec les outils du système" $?
+    b=$(sed -n 's/^B=\([0-9a-f]*\).*/\1/p' README.md)
+    if [ "$(sha256 -q ConfigBSD.sh)" = "$b" ]; then ok "README : empreinte de ConfigBSD.sh"; else ko "README : empreinte de ConfigBSD.sh"; fi
     set -- --apps admin,reseau,sudo,prometheus,netdata,nginx,bruteforce --groups development,security --auto-updates all --auto-reboot when-needed \
       --auto-time 03:05 --firewall enable --open 80,443 --hardening --packages figlet,paquet-inexistant --no-reboot "$@"
     passe simulation -n --yes "$@"
@@ -59,13 +65,11 @@ case $STAGE in
     n=$(crontab -l 2>/dev/null | grep -c '# configbsd$'); [ "$n" = 1 ] && r=0 || r=1; t "une seule ligne cron (trouvé : $n)" "$r"
     /bin/sh -n /usr/local/sbin/configbsd-update; t "programme quotidien : syntaxe" $?
     cat /usr/local/sbin/configbsd-update
-    # freebsd-update cron attend jusqu'à une heure : programme non lancé dans ce cas
-    if ! grep -q 'freebsd-update cron' /usr/local/sbin/configbsd-update; then
-      sed 's/shutdown -r/echo REDEMARRAGE/' /usr/local/sbin/configbsd-update > "$OUT/quotidien.sh"
-      /bin/sh -p "$OUT/quotidien.sh" > "$OUT/quotidien.log" 2>&1 </dev/null; rc=$?
-      tail -n 15 "$OUT/quotidien.log"; case $rc in 0|1) r=0 ;; *) r=1 ;; esac; t "programme quotidien : code $rc" "$r"
-      if grep -nE ': not found|syntax error' "$OUT/quotidien.log"; then ko "programme quotidien : erreur du shell"; fi
-    fi
+    # Lancé pour de bon, sans redémarrer ni attendre (« freebsd-update cron » attend jusqu'à une heure)
+    sed -e 's/shutdown -r/echo REDEMARRAGE/' -e 's/freebsd-update cron/freebsd-update --not-running-from-cron fetch/' /usr/local/sbin/configbsd-update > "$OUT/quotidien.sh"
+    /bin/sh -p "$OUT/quotidien.sh" > "$OUT/quotidien.log" 2>&1 </dev/null; rc=$?
+    tail -n 15 "$OUT/quotidien.log"; case $rc in 0|1) r=0 ;; *) r=1 ;; esac; t "programme quotidien : code $rc" "$r"
+    if grep -nE ': not found|syntax error' "$OUT/quotidien.log"; then ko "programme quotidien : erreur du shell"; fi
     f=$(ls -d /var/run/configbsd* 2>/dev/null); [ -z "$f" ] && r=0 || r=1; t "aucun dossier de travail oublié $f" "$r" ;;
   proxy)
     net "$PROXY_PASS" "$1"; t "test du proxy : identifiant juste accepté" $?
