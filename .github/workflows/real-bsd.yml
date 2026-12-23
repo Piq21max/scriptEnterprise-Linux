@@ -32,14 +32,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "FreeBSD 15.2", os: freebsd, version: "15.2", extra: "--admin-source 10.0.2.0/24" }
-          - { name: "FreeBSD 14.5", os: freebsd, version: "14.5" }
-          - { name: "OpenBSD 8.0", os: openbsd, version: "8.0", extra: "--admin-source 10.0.2.0/24" }
-          - { name: "OpenBSD 7.9", os: openbsd, version: "7.9" }
-          - { name: "NetBSD 11.1", os: netbsd, version: "11.1", extra: "--admin-source 10.0.2.0/24" }
-          - { name: "NetBSD 10.2", os: netbsd, version: "10.2" }
+          # passage : ce que le journal du proxy doit montrer (paquets, puis mises à jour du système)
+          - { name: "FreeBSD 15.2", os: freebsd, version: "15.2", extra: "--admin-source 10.0.2.0/24", passage: "CONNECT pkg|GET http://update.*/tp?/" }
+          - { name: "FreeBSD 14.5", os: freebsd, version: "14.5", passage: "CONNECT pkg|GET http://update.*/tp?/" }
+          - { name: "OpenBSD 8.0", os: openbsd, version: "8.0", extra: "--admin-source 10.0.2.0/24", passage: "CONNECT .*:443|GET http://firmware" }
+          - { name: "OpenBSD 7.9", os: openbsd, version: "7.9", passage: "CONNECT .*:443|GET http://firmware" }
+          - { name: "NetBSD 11.1", os: netbsd, version: "11.1", extra: "--admin-source 10.0.2.0/24", passage: "CONNECT cdn.NetBSD.org:443" }
+          - { name: "NetBSD 10.2", os: netbsd, version: "10.2", passage: "CONNECT cdn.NetBSD.org:443" }
     env:
-      PROXY_ESSAI: 'Essai "2026" \ é=:@/%'      # mot de passe d'essai, sans valeur
+      # Mot de passe d'essai, sans valeur ; avec un accent sur OpenBSD seulement (pkg et pkgin ne savent pas l'encoder)
+      PROXY_ESSAI: ${{ matrix.os == 'openbsd' && 'Essai "2026" \ é=:@/%' || 'Essai "2026" \ e=:@/%' }}
       EXTRA: ${{ matrix.extra }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,8 +50,8 @@ jobs:
 
       - name: Proxy d'essai sur l'hôte
         run: |
-          nohup python3 tests/proxy_essai.py 3128 "essai:$PROXY_ESSAI" pkg.freebsd.org pkgmir.geo.freebsd.org \
-            pkg0.nyi.freebsd.org cdn.openbsd.org cdn.netbsd.org > "$RUNNER_TEMP/proxy.log" 2>&1 &
+          nohup python3 tests/proxy_essai.py 3128 "essai:$PROXY_ESSAI" .freebsd.org .openbsd.org .netbsd.org \
+            .leaseweb.net > "$RUNNER_TEMP/proxy.log" 2>&1 &
 
       - name: Démarrer ${{ matrix.name }}
         uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
@@ -75,7 +77,14 @@ jobs:
 
       - name: Journal du proxy
         if: always()
-        run: sort "$RUNNER_TEMP/proxy.log" | uniq -c
+        env:
+          PASSAGE: ${{ matrix.passage }}
+        run: |
+          sort "$RUNNER_TEMP/proxy.log" | uniq -c
+          IFS='|' read -ra motifs <<< "$PASSAGE"
+          for m in "${motifs[@]}"; do
+            grep -qE "^200 .*$m" "$RUNNER_TEMP/proxy.log" && echo "OK : $m" || { echo "::error::rien n'est passé par le proxy pour : $m"; exit 1; }
+          done
 
       - name: Redémarrage
         run: cpa.sh --reboot

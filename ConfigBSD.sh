@@ -105,6 +105,7 @@ init_state() {
   JAILED=0 HYPERVISOR="" REBOOT_NEEDED=0 SSH_SUSPECT=0 MON_PORTS="" PROXY_SRC="" PKG_READY=0
 }
 APP_KEYS="admin reseau sudo prometheus netdata nginx bruteforce"
+ACCENTS="identifiant ou mot de passe du proxy avec un accent : pkg et pkgin l'encodent mal, le proxy le refusera. Utiliser un compte sans accent."
 
 # ============================ 3. OUTILS GÉNÉRAUX =============================
 # info : suivi | warn : avertissement (code retour 2) | die : arrêt (code 1) |
@@ -219,8 +220,25 @@ pkg_setup() {
         have pkgin || [ "$DRY_RUN" = 1 ] || return 1
       fi
       if ! grep -qs '^[^#]' /usr/pkg/etc/pkgin/repositories.conf; then write_file /usr/pkg/etc/pkgin/repositories.conf "$url"; fi
+      netbsd_https
       run pkgin -y update ;;
   esac
+}
+# netbsd_https : les paquets de NetBSD ne sont pas signés ; seul HTTPS (certificat contrôlé par
+# pkgin) les protège. Le dépôt officiel configuré en clair (http, ftp : cas de certaines
+# installations) passe en HTTPS ; un autre dépôt en clair est gardé, mais signalé.
+netbsd_https() {
+  local f
+  local new
+  f="$MARKS/usr/pkg/etc/pkgin/repositories.conf"
+  [ -r "$f" ] || return 0
+  new=$(sed -E 's#^[[:space:]]*(http|ftp)://(cdn|ftp)\.[Nn]et(BSD|bsd)\.org/#https://cdn.NetBSD.org/#' "$f")
+  if [ "$new" != "$(cat "$f")" ]; then
+    write_file "$f" "$new" && info "Dépôt officiel de NetBSD : passage en HTTPS."
+  fi
+  if printf '%s\n' "$new" | grep -Eq '^[[:space:]]*(http|ftp)://'; then
+    warn "Dépôt NetBSD en clair dans $f : ses paquets, non signés, peuvent être modifiés en route."
+  fi
 }
 # installed NOM : paquet installé ? (nom sans version ; « nom--variante » et « nom%branche »
 # d'OpenBSD, « nom>=1<2 » de NetBSD sont ramenés au nom)
@@ -278,19 +296,30 @@ svc_enable() {
 set_rc() { sysrc -c "$1" >/dev/null 2>&1 || run sysrc "$1"; }      # FreeBSD : rc.conf, si besoin seulement
 
 # =========================== 5. RÉSEAU ET PROXY ==============================
-# Les outils de base (fetch, ftp, pkg, freebsd-update, syspatch, pkgin) lisent tous la
-# variable http_proxy, en minuscules, avec l'identifiant dans l'adresse.
+# Les outils de base lisent tous la variable http_proxy, en minuscules. L'identifiant va dans
+# l'adresse sur OpenBSD et NetBSD ; sur FreeBSD, dans HTTP_PROXY_AUTH, car freebsd-update
+# (phttpget) prend l'identifiant d'une adresse pour le nom du proxy.
 norm_proxy() { local p; p=${1#http://}; printf 'http://%s' "${p%/}"; }
 hide_cred() { case $1 in *@*) printf '***@%s' "${1##*@}" ;; *) printf '%s' "$1" ;; esac; }
 # pct TEXTE : chaque octet en %XX ; aucun caractère spécial ne peut alors gêner.
 pct() { emit "$1" | od -An -v -tx1 | tr -d ' \n' | sed 's/../%&/g'; }
+# proxy_cred : le proxy a-t-il un identifiant ?
+proxy_cred() { [ -n "$PROXY_USER" ] && [ "$PROXY_USER" != "$U" ]; }
+# cred_ascii : FreeBSD et NetBSD (bibliothèque libfetch, processeurs Intel et AMD) encodent mal
+# les caractères accentués de l'identifiant : le proxy répond 407 malgré un mot de passe juste.
+cred_ascii() {
+  case $OS:$ARCH in FreeBSD:amd64|FreeBSD:i386|NetBSD:amd64|NetBSD:i386) ;; *) return 0 ;; esac
+  proxy_cred || return 0
+  [ -z "$(emit "$PROXY_USER$PROXY_PASS" | LC_ALL=C tr -d '\001-\177')" ]
+}
 # export_proxy ADRESSE : proxy (ou aucun si vide) pour toutes les commandes suivantes.
 export_proxy() {
-  unset HTTP_PROXY HTTPS_PROXY NO_PROXY http_proxy https_proxy no_proxy      # HTTP_PROXY primerait sur FreeBSD
+  unset HTTP_PROXY HTTPS_PROXY NO_PROXY HTTP_PROXY_AUTH http_proxy https_proxy no_proxy      # HTTP_PROXY primerait sur FreeBSD
   [ -n "$1" ] || return 0
   http_proxy=$1
-  if [ -n "$PROXY_USER" ] && [ "$PROXY_USER" != "$U" ]; then
-    http_proxy="http://$(pct "$PROXY_USER"):$(pct "$PROXY_PASS")@${1#http://}"
+  if proxy_cred; then
+    if [ "$OS" = FreeBSD ]; then HTTP_PROXY_AUTH="basic:*:$PROXY_USER:$PROXY_PASS"; export HTTP_PROXY_AUTH
+    else http_proxy="http://$(pct "$PROXY_USER"):$(pct "$PROXY_PASS")@${1#http://}"; fi
   fi
   https_proxy=$http_proxy; no_proxy=$DEFAULT_NO_PROXY
   is_unset NO_PROXY_LIST || no_proxy=$NO_PROXY_LIST
@@ -657,6 +686,7 @@ wizard_proxy() {
       ask_yn auth "Ce proxy demande-t-il un identifiant ?" n
       if [ "$auth" = 1 ]; then ask_text PROXY_USER "Identifiant" ""; ask_secret "Mot de passe (masqué)"
       else PROXY_USER=""; PROXY_PASS=""; fi
+      cred_ascii || echo "  Attention : $ACCENTS"
       printf '  Test du proxy... '
       if net_test "$PROXY_URL"; then echo "OK"; break; fi
       echo "échec."
@@ -738,6 +768,7 @@ apply_defaults() {
   fi
   if [ -n "$PROXY_URL" ]; then PROXY_URL=$(norm_proxy "$PROXY_URL"); else PROXY_USER=""; PROXY_PASS=""; fi
   if [ -n "$PROXY_USER" ] && [ -z "$PROXY_PASS" ]; then note "Identifiant proxy « $PROXY_USER » sans mot de passe (variable PROXY_PASS vide)."; fi
+  cred_ascii || note "$ACCENTS"
   for d in "NO_PROXY_LIST:$DEFAULT_NO_PROXY" PERSIST_PROXY:0 UPGRADE_MODE:full AUTO_UPDATES:keep AUTO_REBOOT:never AUTO_TIME: \
            FIREWALL:keep ADMIN_SOURCE: OPEN_PORTS: HARDENING:0 FIRMWARE:no GUEST_TOOLS:auto ZFS_CARE:1 APPS: PKG_GROUPS: \
            PHP_VER: NODE_VER: PG_VER: JAVA_VERS: PYTHON_VERS: USER_PKGS:; do
@@ -997,12 +1028,16 @@ pf_ours() {
   [ "$(sed -e 's/#.*//' "$1" | tr -d ' \t' | grep -v '^$' | grep -vc -e '^setskiponlo$' -e '^blockreturn$' -e '^pass$' \
        -e '^blockreturninon!lo0prototcptoport6000:6010$' -e '^blockreturnoutlogproto{tcpudp}user_pbuild$')" = 0 ]
 }
-# fw_load FICHIER : charge les règles sans vider les connexions en cours.
+# fw_active : le pare-feu du système (pf, npf) filtre-t-il en ce moment ?
+fw_active() {
+  if [ "$OS" = NetBSD ]; then npfctl show 2>/dev/null | grep -q 'filtering:[[:space:]]*active'
+  else pfctl -s info 2>/dev/null | grep -q '^Status: Enabled'; fi
+}
+# fw_load FICHIER : charge les règles sans vider les connexions en cours, puis active le
+# filtre s'il ne l'est pas déjà (le demander deux fois est une erreur pour pfctl et npfctl).
 fw_load() {
-  case $OS in
-    NetBSD) npfctl reload "$1" && npfctl start ;;
-    *)      pfctl -q -f "$1" && { pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' || pfctl -q -e; } ;;
-  esac
+  if [ "$OS" = NetBSD ]; then npfctl reload "$1" && { fw_active || npfctl start; }
+  else pfctl -q -f "$1" && { fw_active || pfctl -q -e; }; fi
 }
 # fw_back : retour à l'état d'avant (pf arrêté, règles d'OpenBSD d'origine, npf arrêté).
 fw_back() {
@@ -1036,9 +1071,7 @@ do_firewall() {
   if [ "$OS" = NetBSD ]; then npfctl validate "$WORK/regles" >/dev/null; else pfctl -nf "$WORK/regles"; fi ||
     { warn "Règles refusées par le système : pare-feu inchangé."; return 0; }
   # État d'avant
-  FW_WAS=0
-  if [ "$OS" = NetBSD ]; then npfctl show 2>/dev/null | grep -q 'filtering:[[:space:]]*active' && FW_WAS=1
-  else pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' && FW_WAS=1; fi
+  FW_WAS=0; if fw_active; then FW_WAS=1; fi
   cp "$conf" "$WORK/avant" 2>/dev/null || [ "$FW_WAS" = 0 ] || { warn "$conf illisible : pare-feu inchangé."; return 0; }
   fw_load "$WORK/regles" || { warn "Chargement refusé : état précédent rétabli."; fw_back; return 0; }
   if [ "$INTERACTIVE" = 1 ]; then
@@ -1086,10 +1119,10 @@ app_ok() {        # l'application existe-t-elle sur ce système ?
   esac
 }
 app_admin() {
-  case $OS in                                        # tmux est dans le système de base d'OpenBSD et de NetBSD
+  case $OS in      # déjà dans le système de base : tmux (OpenBSD, NetBSD), fstat (équivalent de lsof)
     FreeBSD) pkg_install bash vim tmux git htop rsync curl wget jq tree unzip lsof ;;
     OpenBSD) pkg_install bash vim-- git htop rsync-- curl wget jq tree unzip-- ;;
-    NetBSD)  pkg_install bash vim git htop rsync curl wget jq tree unzip lsof ;;
+    NetBSD)  pkg_install bash vim git htop rsync curl wget jq tree unzip ;;
   esac
 }
 app_reseau() {
@@ -1184,11 +1217,13 @@ do_guest_tools() {
   [ "$GUEST_TOOLS" = auto ] || return 0
   step "Agent invité ($HYPERVISOR)"
   case $OS:$HYPERVISOR in
-    FreeBSD:kvm)    pkg_install qemu-guest-agent && svc_enable qemu-guest-agent qemu_guest_agent ;;
+    FreeBSD:kvm)    pkg_install qemu-guest-agent && { set_rc qemu_guest_agent_enable=YES
+                      service qemu-guest-agent status >/dev/null 2>&1 || try service qemu-guest-agent start ||
+                        note "Agent QEMU installé mais pas démarré : l'activer aussi dans les options de la VM, puis la redémarrer."; } ;;
     FreeBSD:vmware) pkg_install open-vm-tools-nox11 && svc_enable vmware-guestd vmware_guestd ;;
     FreeBSD:oracle) pkg_install virtualbox-ose-additions-nox11-72 && { set_rc vboxguest_enable=YES; set_rc vboxservice_enable=YES; REBOOT_NEEDED=1; } ;;
     FreeBSD:xen)    pkg_install xe-guest-utilities && svc_enable xenguest ;;
-    OpenBSD:kvm)    pkg_install qemu-ga && { try rcctl enable qemu_ga; try rcctl start qemu_ga
+    OpenBSD:kvm)    pkg_install qemu-ga && { try rcctl enable qemu_ga; rcctl check qemu_ga >/dev/null 2>&1 || try rcctl start qemu_ga
                       note "Agent QEMU sur OpenBSD : dans Proxmox, régler le type de l'agent de la VM sur ISA."; } ;;
     NetBSD:vmware)  pkg_install open-vm-tools && svc_enable vmtools ;;
     *) info "Rien à ajouter : les pilotes sont dans le système de base." ;;
@@ -1238,9 +1273,9 @@ do_checks() {
   case $OS in
     FreeBSD)
       if [ "$(freebsd-version -k 2>/dev/null)" != "$REL" ]; then REBOOT_NEEDED=1; fi
-      pfctl -s info 2>/dev/null | grep -q '^Status: Enabled' || [ "$(sysrc -n firewall_enable 2>/dev/null)" = YES ] || note "Aucun pare-feu actif (--firewall enable)."
+      fw_active || [ "$(sysrc -n firewall_enable 2>/dev/null)" = YES ] || note "Aucun pare-feu actif (--firewall enable)."
       pkg audit -q 2>/dev/null | head -n 5 | sed 's/^/  Paquet vulnérable : /' ;;
-    NetBSD) npfctl show 2>/dev/null | grep -q 'filtering:[[:space:]]*active' || note "Aucun pare-feu actif (--firewall enable)." ;;
+    NetBSD) fw_active || note "Aucun pare-feu actif (--firewall enable)." ;;
   esac
 }
 do_summary() {

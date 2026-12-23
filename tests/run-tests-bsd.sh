@@ -139,6 +139,12 @@ run stable-o 0 OpenBSD 8.0 FAKE_STATE=-stable -- --no-apps; expect stable-o '\[s
 run riscv 0 OpenBSD 8.0 FAKE_ARCH=riscv64 -- --no-apps;     expect riscv 'pas de correctifs binaires pour riscv64'
 run vm-kvm 0 OpenBSD 8.0 FAKE_VM=QEMU -- --no-apps;         expect vm-kvm 'ISA'
 run vm-esx 0 FreeBSD 15.2-RELEASE FAKE_VM=vmware -- --no-apps; expect vm-esx 'open-vm-tools-nox11'
+d="$WORK/depot"; mkdir -p "$d/usr/pkg/etc/pkgin"; f="$d/usr/pkg/etc/pkgin/repositories.conf"
+for u in ftp://ftp.NetBSD.org/pub/x/All http://cdn.NetBSD.org/pub/x/All; do
+  echo "$u" > "$f"; run "depot-${u%%:*}" 0 NetBSD 11.1 MARKS="$d" -- --no-apps; expect "depot-${u%%:*}" 'passage en HTTPS'
+done
+echo "https://cdn.NetBSD.org/pub/x/All" > "$f"; run depot-https 0 NetBSD 11.1 MARKS="$d" -- --no-apps; expect depot-https 'passage en HTTPS|en clair' absent
+echo "http://miroir.exemple.local/All" > "$f"; run depot-autre 2 NetBSD 11.1 MARKS="$d" -- --no-apps; expect depot-autre 'en clair'
 run rien 0 FreeBSD 15.2-RELEASE -- --no-apps --no-upgrade
 expect rien 'freebsd-update|pkg upgrade|écriture de|shutdown' absent
 run ssh-port 0 FreeBSD 15.2-RELEASE FAKE_SSH=2222 SSH_CONNECTION='192.0.2.1 5000 192.0.2.2 2022' -- --no-apps --firewall enable
@@ -156,6 +162,15 @@ for s in "FreeBSD 15.2-RELEASE" "OpenBSD 8.0" "NetBSD 11.1"; do
   else ok "$n : secret absent de la sortie et des arguments"; fi
   expect "$n" "rien n'est rendu permanent"
 done
+# Identifiant : à part sur FreeBSD (freebsd-update découpe mal une adresse avec identifiant)
+for s in "FreeBSD 15.2-RELEASE|http://p.exemple.local:3128 basic:*:jdoe:a:b@c/%" "NetBSD 11.1|http://%6a%64%6f%65:%61%3a%62%40%63%2f%25@p.exemple.local:3128 "; do
+  n="identifiant-${s%% *}"; v=${s%%|*}
+  # shellcheck disable=SC2086
+  run "$n" 0 $v FAKE_NET=proxy http_proxy=http://p.exemple.local:3128 PROXY_USER=jdoe PROXY_PASS='a:b@c/%' -- --no-apps
+  if [[ $(tail -n 1 "$WORK/$n.appels.proxy") == "${s#*|}" ]]; then ok "$n : transmis comme prévu"; else ko "$n : transmis « $(tail -n 1 "$WORK/$n.appels.proxy") »"; fi
+  expect "$n" 'accent' absent
+done
+expect proxy-FreeBSD 'accent'; expect proxy-NetBSD 'accent'; expect proxy-OpenBSD 'accent' absent
 run proxy-auto 0 FreeBSD 15.2-RELEASE FAKE_NET=proxy http_proxy=http://jdoe:Secret-2026@vieux.exemple.local:3128 -- --no-apps
 expect proxy-auto 'Proxy : http://vieux.exemple.local:3128'
 expect proxy-auto 'Secret-2026' absent

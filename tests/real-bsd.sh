@@ -15,11 +15,11 @@ N=0
 ok() { echo "  OK     $1"; }
 ko() { echo "  ÉCHEC  $1"; N=$((N + 1)); }
 t()  { if [ "$2" = 0 ]; then ok "$1"; else ko "$1"; fi; }      # t LIBELLÉ CODE
-# passe NOM options... : lance le script et contrôle son code retour et l'absence d'erreur du shell
+# passe NOM options... : lance le script ; ni avertissement (code 2), ni erreur du shell
 passe() {
   nom=$1; shift
   /bin/sh -p ./ConfigBSD.sh "$@" > "$OUT/$nom.log" 2>&1 </dev/null; rc=$?
-  case $rc in 0|2) ok "$nom : code $rc" ;; *) ko "$nom : code $rc" ;; esac
+  if [ "$rc" = 0 ]; then ok "$nom : code 0"; else ko "$nom : code $rc"; grep -B 12 'AVERT' "$OUT/$nom.log"; fi
   if grep -nE 'ConfigBSD\.sh(\[[0-9]+\])?: |: not found|: no closing|parameter not set' "$OUT/$nom.log"; then ko "$nom : erreur du shell"; fi
 }
 pare_feu() {      # règles chargées et filtre actif
@@ -44,6 +44,9 @@ case $STAGE in
     passe relance --yes --no-upgrade --apps admin,prometheus --firewall enable --open 80,443 --auto-updates all --auto-time 03:05 --no-reboot
     grep -q "Déjà présents" "$OUT/relance.log"; t "relance : paquets déjà présents reconnus" $?
     pare_feu; cat "$OUT/regles.txt"
+    if [ "$OS" = NetBSD ]; then
+      ! grep -v -e '^#' -e '^https://' -e '^$' /usr/pkg/etc/pkgin/repositories.conf; t "dépôt de paquets en HTTPS seulement" $?
+    fi
     for c in bash git jq nmap; do command -v $c >/dev/null 2>&1; t "commande $c" $?; done
     service_actif node_exporter
     n=$(crontab -l 2>/dev/null | grep -c '# configbsd$'); [ "$n" = 1 ] && r=0 || r=1; t "une seule ligne cron (trouvé : $n)" "$r"
@@ -58,8 +61,9 @@ case $STAGE in
     fi
     f=$(ls -d /var/run/configbsd* 2>/dev/null); [ -z "$f" ] && r=0 || r=1; t "aucun dossier de travail oublié $f" "$r" ;;
   proxy)
-    passe proxy --yes --no-upgrade --no-apps --packages cowsay -p "$1" --proxy-user essai
-    tail -n 25 "$OUT/proxy.log"
+    rm -rf /var/db/freebsd-update/*                 # oblige freebsd-update à tout redemander
+    passe proxy --yes --upgrade full --no-apps --packages cowsay -p "$1" --proxy-user essai
+    cat "$OUT/proxy.log"
     case $OS in FreeBSD) pkg info -e cowsay ;; OpenBSD) pkg_info -q -e 'cowsay-*' ;; NetBSD) pkg_info -q -e cowsay ;; esac >/dev/null 2>&1
     t "paquet installé par le proxy" $?
     if grep -rqF -- "$PROXY_PASS" "$OUT" /var/log/configbsd; then ko "mot de passe écrit dans un journal"; else ok "mot de passe absent des journaux"; fi ;;

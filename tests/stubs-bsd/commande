@@ -21,7 +21,7 @@ case $nom in
       info) exit 1 ;;
     esac ;;
   pkg_info) exit 1 ;;
-  fetch|ftp) echo "${http_proxy:-aucun}" >> "$JOURNAL.proxy"
+  fetch|ftp) echo "${http_proxy:-aucun} ${HTTP_PROXY_AUTH:-}" >> "$JOURNAL.proxy"
       case ${FAKE_NET:-direct} in direct) exit 0 ;; proxy) [ -n "${http_proxy:-}" ] ;; *) exit 1 ;; esac ;;
   sshd) [ "${1:-}" = -T ] && echo "port ${FAKE_SSH:-22}" ;;
   sysrc) [ "${1:-}" != -c ] ;;                    # réglage absent, service arrêté : tout est à faire
