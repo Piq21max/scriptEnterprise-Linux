@@ -1,0 +1,31 @@
+#!/bin/sh
+# Fausse commande unique du banc run-tests-bsd.sh, copiée sous chaque nom utile. Elle note son
+# appel dans $JOURNAL et répond comme le BSD simulé par FAKE_OS, FAKE_REL, FAKE_ARCH, FAKE_VM...
+nom=${0##*/}
+{ /usr/bin/printf '%s' "$nom"; for a in "$@"; do /usr/bin/printf ' %s' "$a" | tr '\n' ' '; done; /usr/bin/printf '\n'; } >> "$JOURNAL"
+case $nom in
+  printf) exec /usr/bin/printf "$@" ;;             # externe sur OpenBSD : ses arguments sont visibles dans ps
+  uname) case ${1:-} in
+      -s|'') echo "$FAKE_OS" ;; -r) echo "$FAKE_REL" ;; -sr) echo "$FAKE_OS $FAKE_REL" ;; *) echo "${FAKE_ARCH:-amd64}" ;; esac ;;
+  freebsd-version) echo "${FAKE_USERLAND:-$FAKE_REL}" ;;
+  sysctl) case "$*" in
+      *kern.vm_guest) echo "${FAKE_VM:-none}" ;;
+      *machdep.hypervisor) echo "${FAKE_VM:-none}" ;;
+      *hw.vendor) echo "${FAKE_VM:-LENOVO}" ;; *hw.product) echo "Machine" ;;
+      *security.jail.jailed) echo "${FAKE_JAIL:-0}" ;;
+      *kern.version) echo "OpenBSD $FAKE_REL${FAKE_STATE:-} (GENERIC.MP) #1: Mon Oct 12 2026" ;;
+    esac ;;
+  pkg) case $1 in
+      -N) [ -n "${FAKE_PKG-1}" ] ;;
+      which) [ -n "${FAKE_PKGBASE:-}" ] ;;
+      info) exit 1 ;;
+    esac ;;
+  pkg_info) exit 1 ;;
+  fetch|ftp) echo "${http_proxy:-aucun}" >> "$JOURNAL.proxy"
+      case ${FAKE_NET:-direct} in direct) exit 0 ;; proxy) [ -n "${http_proxy:-}" ] ;; *) exit 1 ;; esac ;;
+  sshd) [ "${1:-}" = -T ] && echo "port ${FAKE_SSH:-22}" ;;
+  sysrc) [ "${1:-}" != -c ] ;;                    # réglage absent, service arrêté : tout est à faire
+  service) case "$*" in *status) exit 1 ;; esac ;;
+  rcctl) case ${1:-} in get|check) exit 1 ;; esac ;;
+  zpool) echo "${FAKE_ZFS:-}" ;;
+esac

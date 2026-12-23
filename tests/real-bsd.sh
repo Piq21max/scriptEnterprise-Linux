@@ -1,0 +1,72 @@
+#!/bin/sh
+# =============================================================================
+#  tests/real-bsd.sh - ConfigBSD.sh sur un VRAI BSD (machine virtuelle jetable)
+#  Installation RÉELLE : seulement dans une machine virtuelle d'essai, en root.
+#
+#  Utilisation : real-bsd.sh avant [options supplémentaires...]
+#                real-bsd.sh proxy ADRESSE   (identifiant « essai », mot de passe dans PROXY_PASS)
+#                real-bsd.sh apres           (après redémarrage de la machine)
+#  La machine est pilotée par SSH : si le pare-feu coupait SSH, l'essai s'arrêterait là.
+# =============================================================================
+STAGE=$1; shift
+cd "$(dirname "$0")/.." || exit 1
+OS=$(uname -s); OUT=/var/tmp/configbsd-essai; mkdir -p "$OUT"
+N=0
+ok() { echo "  OK     $1"; }
+ko() { echo "  ÉCHEC  $1"; N=$((N + 1)); }
+t()  { if [ "$2" = 0 ]; then ok "$1"; else ko "$1"; fi; }      # t LIBELLÉ CODE
+# passe NOM options... : lance le script et contrôle son code retour et l'absence d'erreur du shell
+passe() {
+  nom=$1; shift
+  /bin/sh -p ./ConfigBSD.sh "$@" > "$OUT/$nom.log" 2>&1 </dev/null; rc=$?
+  case $rc in 0|2) ok "$nom : code $rc" ;; *) ko "$nom : code $rc" ;; esac
+  if grep -nE 'ConfigBSD\.sh(\[[0-9]+\])?: |: not found|: no closing|parameter not set' "$OUT/$nom.log"; then ko "$nom : erreur du shell"; fi
+}
+pare_feu() {      # règles chargées et filtre actif
+  if [ "$OS" = NetBSD ]; then npfctl show > "$OUT/regles.txt" 2>&1; grep -q 'filtering:[[:space:]]*active' "$OUT/regles.txt"
+  else pfctl -s rules > "$OUT/regles.txt" 2>&1; pfctl -s info 2>/dev/null | grep -q '^Status: Enabled'; fi
+  t "pare-feu actif" $?
+  grep -qE 'port.* (= )?(22|ssh)' "$OUT/regles.txt"; t "SSH autorisé dans les règles chargées" $?
+}
+service_actif() {
+  case $OS in OpenBSD) rcctl check "$1" ;; *) service "$1" status ;; esac >/dev/null 2>&1; t "service $1 actif" $?
+}
+fin() { echo; if [ "$N" = 0 ]; then echo "Résultat : réussi."; exit 0; fi; echo "Résultat : $N échec(s)."; exit 1; }
+
+echo "== $(uname -srm), étape « $STAGE »"
+case $STAGE in
+  avant)
+    set -- --apps admin,reseau,sudo,prometheus,netdata,nginx,bruteforce --groups development,security --auto-updates all --auto-reboot when-needed \
+      --auto-time 03:05 --firewall enable --open 80,443 --hardening --packages figlet,paquet-inexistant --no-reboot "$@"
+    passe simulation -n --yes "$@"
+    passe installation --yes "$@"
+    cat "$OUT/installation.log"
+    passe relance --yes --no-upgrade --apps admin,prometheus --firewall enable --open 80,443 --auto-updates all --auto-time 03:05 --no-reboot
+    grep -q "Déjà présents" "$OUT/relance.log"; t "relance : paquets déjà présents reconnus" $?
+    pare_feu; cat "$OUT/regles.txt"
+    for c in bash git jq nmap; do command -v $c >/dev/null 2>&1; t "commande $c" $?; done
+    service_actif node_exporter
+    n=$(crontab -l 2>/dev/null | grep -c '# configbsd$'); [ "$n" = 1 ] && r=0 || r=1; t "une seule ligne cron (trouvé : $n)" "$r"
+    /bin/sh -n /usr/local/sbin/configbsd-update; t "programme quotidien : syntaxe" $?
+    cat /usr/local/sbin/configbsd-update
+    # freebsd-update cron attend jusqu'à une heure : programme non lancé dans ce cas
+    if ! grep -q 'freebsd-update cron' /usr/local/sbin/configbsd-update; then
+      sed 's/shutdown -r/echo REDEMARRAGE/' /usr/local/sbin/configbsd-update > "$OUT/quotidien.sh"
+      /bin/sh -p "$OUT/quotidien.sh" > "$OUT/quotidien.log" 2>&1 </dev/null; rc=$?
+      tail -n 15 "$OUT/quotidien.log"; case $rc in 0|1) r=0 ;; *) r=1 ;; esac; t "programme quotidien : code $rc" "$r"
+      if grep -nE ': not found|syntax error' "$OUT/quotidien.log"; then ko "programme quotidien : erreur du shell"; fi
+    fi
+    f=$(ls -d /var/run/configbsd* 2>/dev/null); [ -z "$f" ] && r=0 || r=1; t "aucun dossier de travail oublié $f" "$r" ;;
+  proxy)
+    passe proxy --yes --no-upgrade --no-apps --packages cowsay -p "$1" --proxy-user essai
+    tail -n 25 "$OUT/proxy.log"
+    case $OS in FreeBSD) pkg info -e cowsay ;; OpenBSD) pkg_info -q -e 'cowsay-*' ;; NetBSD) pkg_info -q -e cowsay ;; esac >/dev/null 2>&1
+    t "paquet installé par le proxy" $?
+    if grep -rqF -- "$PROXY_PASS" "$OUT" /var/log/configbsd; then ko "mot de passe écrit dans un journal"; else ok "mot de passe absent des journaux"; fi ;;
+  apres)
+    uptime
+    pare_feu
+    service_actif node_exporter
+    crontab -l 2>/dev/null | grep '# configbsd$'; t "ligne cron conservée" $? ;;
+esac
+fin

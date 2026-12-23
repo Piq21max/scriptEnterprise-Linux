@@ -40,7 +40,8 @@ jobs:
         run: |
           outils/commun.sh --verifier
           outils/empreintes.sh --verifier
-          for b in run-tests run-tests-deb run-tests-suse run-tests-linux; do tests/$b.sh; done
+          sudo apt-get -qq update && sudo apt-get -qq install -y mksh busybox      # shells du banc BSD
+          for b in run-tests run-tests-deb run-tests-suse run-tests-linux run-tests-bsd; do tests/$b.sh; done
 
   publier:
     name: Publication
@@ -56,7 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Sommes de contrôle
-        run: sha256sum ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh | tee SHA256SUMS
+        run: sha256sum ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh ConfigBSD.sh | tee SHA256SUMS
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
@@ -64,6 +65,7 @@ jobs:
             ConfigEL.sh
             ConfigDEB.sh
             ConfigSUSE.sh
+            ConfigBSD.sh
             SHA256SUMS
       - name: Version GitHub
         env:
@@ -74,5 +76,5 @@ jobs:
             echo; echo "Contrôler un fichier : \`gh attestation verify ConfigLinux.sh --repo $GITHUB_REPOSITORY\`"
             echo; echo '```'; cat SHA256SUMS; echo '```'; } > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --title "$GITHUB_REF_NAME" \
-            --notes-file "$RUNNER_TEMP/notes.md" ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh SHA256SUMS
+            --notes-file "$RUNNER_TEMP/notes.md" ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh ConfigBSD.sh SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false

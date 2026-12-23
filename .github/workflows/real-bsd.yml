@@ -1,0 +1,87 @@
+# ConfigBSD.sh dans de vraies machines virtuelles FreeBSD, OpenBSD et NetBSD : simulation,
+# installation réelle, relance, proxy avec identifiant, puis redémarrage. La machine est
+# pilotée par SSH : l'activation du pare-feu ne doit pas couper cette session.
+# Les images des machines ne sont pas contrôlées par empreinte par l'action : ce workflow n'a
+# donc ni secret ni droit d'écriture.
+name: Systèmes réels (BSD)
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", ".github/workflows/real-bsd.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["ConfigBSD.sh", "tests/real-bsd.sh", ".github/workflows/real-bsd.yml"]
+  schedule:
+    - cron: "37 4 * * 0"     # chaque dimanche à 04:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bsd-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  machine:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "FreeBSD 15.2", os: freebsd, version: "15.2", extra: "--admin-source 10.0.2.0/24" }
+          - { name: "FreeBSD 14.5", os: freebsd, version: "14.5" }
+          - { name: "OpenBSD 8.0", os: openbsd, version: "8.0", extra: "--admin-source 10.0.2.0/24" }
+          - { name: "OpenBSD 7.9", os: openbsd, version: "7.9" }
+          - { name: "NetBSD 11.1", os: netbsd, version: "11.1", extra: "--admin-source 10.0.2.0/24" }
+          - { name: "NetBSD 10.2", os: netbsd, version: "10.2" }
+    env:
+      PROXY_ESSAI: 'Essai "2026" \ é=:@/%'      # mot de passe d'essai, sans valeur
+      EXTRA: ${{ matrix.extra }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Proxy d'essai sur l'hôte
+        run: |
+          nohup python3 tests/proxy_essai.py 3128 "essai:$PROXY_ESSAI" pkg.freebsd.org pkgmir.geo.freebsd.org \
+            pkg0.nyi.freebsd.org cdn.openbsd.org cdn.netbsd.org > "$RUNNER_TEMP/proxy.log" 2>&1 &
+
+      - name: Démarrer ${{ matrix.name }}
+        uses: cross-platform-actions/action@db61eca8a6cb4d8310b1822dc596b86eac820d4e # v1.9.0
+        with:
+          operating_system: ${{ matrix.os }}
+          version: ${{ matrix.version }}
+          shell: sh
+          memory: 4G
+          sync_files: runner-to-vm
+          environment_variables: EXTRA PROXY_ESSAI
+
+      - name: Simulation, installation et relance
+        shell: cpa.sh {0} --sync-files none
+        run: |
+          sudo -n env -i PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/pkg/sbin:/usr/pkg/bin HOME=/root TERM=dumb \
+            SSH_CONNECTION="$SSH_CONNECTION" /bin/sh tests/real-bsd.sh avant $EXTRA </dev/null
+
+      - name: Installation par un proxy avec identifiant
+        shell: cpa.sh {0} --sync-files none
+        run: |
+          sudo -n env -i PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/pkg/sbin:/usr/pkg/bin HOME=/root TERM=dumb \
+            PROXY_PASS="$PROXY_ESSAI" /bin/sh tests/real-bsd.sh proxy 10.0.2.2:3128 </dev/null
+
+      - name: Journal du proxy
+        if: always()
+        run: sort "$RUNNER_TEMP/proxy.log" | uniq -c
+
+      - name: Redémarrage
+        run: cpa.sh --reboot
+
+      - name: Contrôle après redémarrage
+        shell: cpa.sh {0} --sync-files none
+        run: |
+          sudo -n env -i PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/pkg/sbin:/usr/pkg/bin HOME=/root TERM=dumb \
+            /bin/sh tests/real-bsd.sh apres </dev/null

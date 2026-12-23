@@ -1,7 +1,8 @@
-"""Petit proxy d'essai (méthode CONNECT, identifiant obligatoire) pour tests/real-linux.sh.
+"""Petit proxy d'essai (méthode CONNECT, identifiant obligatoire) pour real-linux.sh et real-bsd.sh.
 
-Réservé aux essais automatiques : utilisation « proxy_essai.py PORT IDENTIFIANT:MOTDEPASSE ».
-Il n'accepte que l'hébergement des scripts et n'écrit jamais l'identifiant dans son journal.
+Réservé aux essais automatiques : « proxy_essai.py PORT IDENTIFIANT:MOTDEPASSE [HÔTE...] ».
+Il n'accepte que les hôtes donnés (par défaut l'hébergement des scripts), en HTTPS, et n'écrit
+jamais l'identifiant dans son journal.
 """
 import base64
 import select
@@ -9,7 +10,7 @@ import socket
 import socketserver
 import sys
 
-AUTORISES = {"raw.githubusercontent.com:443"}
+AUTORISES = {f"{h.lower()}:443" for h in sys.argv[3:] or ["raw.githubusercontent.com"]}
 ATTENDU = "Basic " + base64.b64encode(sys.argv[2].encode()).decode()
 
 
@@ -25,7 +26,7 @@ class Proxy(socketserver.StreamRequestHandler):
                 break
             nom, _, valeur = ligne.partition(":")
             entetes[nom.lower()] = valeur.strip()
-        if len(demande) < 2 or demande[0] != "CONNECT" or demande[1] not in AUTORISES:
+        if len(demande) < 2 or demande[0] != "CONNECT" or demande[1].lower() not in AUTORISES:
             return self.repondre("403 Forbidden", demande[:2])
         if entetes.get("proxy-authorization") != ATTENDU:
             return self.repondre("407 Proxy Authentication Required", demande[:2],

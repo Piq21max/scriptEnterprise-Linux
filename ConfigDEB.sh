@@ -13,9 +13,11 @@
 #    - Ubuntu 18.04, 20.04 LTS  : Ubuntu Pro (ESM)
 #    - Ubuntu 14.04, 16.04 LTS  : Ubuntu Pro + option Legacy
 #    - Proxmox VE, Backup Server, Mail Gateway : détectés, réglages risqués écartés
-#    - dérivés déclarant leur base (Linux Mint, LMDE, Pop!_OS...) : non testés
+#    - Raspberry Pi OS 64 bits, Armbian, DietPi, MX Linux : reconnus, dépôts et noyau gardés
+#    - dérivés déclarant leur base (Linux Mint, LMDE, Pop!_OS...)
 #  Refusés (message explicite) : versions sans aucun support, Debian testing /
-#    unstable, Kali (distribution à publication continue), distributions non deb.
+#    unstable, Kali, Parrot, Devuan, serveurs administrés par leur propre interface
+#    (TrueNAS, OpenMediaVault, Univention, Zentyal...), distributions non deb.
 #
 #  Utilisation
 #    ./ConfigDEB.sh                  assistant : 7 étapes de questions, puis exécution
@@ -112,11 +114,12 @@ INTERACTIVE=$U
 DRY_RUN=0
 
 # ------------------------------ État interne ---------------------------------
-# OS_RELEASE, APT_DIR, TODAY, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
+# OS_RELEASE, MARKS, APT_DIR, TODAY, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
 # surchargés par l'environnement pour tester le script en simulant un autre système.
 readonly SCRIPT_NAME=${0##*/}
 readonly OS_RELEASE=${OS_RELEASE:-/etc/os-release}
 readonly APT_DIR=${APT_DIR:-/etc/apt}
+readonly MARKS=${MARKS:-}                  # racine des fichiers témoins (voir detect_lookalike)
 readonly SYSFS_PCI=${SYSFS_PCI:-/sys/bus/pci/devices}
 readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}
 readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}
@@ -135,7 +138,7 @@ WARNINGS=(); NOTICES=(); APT=()
 REBOOT_NEEDED=0; IS_VM=0; PROXY_SRC=""; START=$SECONDS
 FAMILY=""; REL=""; CODENAME=""; VER=0; DERIVED=0; PHASE=""; PHASE_END=""; APT_VER=0; LTS=0; ARCHIVED=0
 HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); SVC_MANUAL=(); TMP_HOLD=(); TMP_FILES=()
-EDGE_DONE=0; PROXMOX=""; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
+EDGE_DONE=0; PROXMOX=""; BOARD=""; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
 
@@ -817,12 +820,16 @@ detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
   local id like ub db today std two three n2 n3
   id=$(osr_get ID); like=" $(osr_get ID_LIKE) "
-  OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
+  id=${id,,}; OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
   VERSION_ID=$(osr_get VERSION_ID)
   ub=$(osr_get UBUNTU_CODENAME); db=$(osr_get DEBIAN_CODENAME)
   case $OS_ID in
-    debian|ubuntu) FAMILY=$OS_ID ;;
-    kali) die "Kali Linux est à publication continue (dépôts propres, sans version stable) : non prise en charge." ;;
+    debian|ubuntu) FAMILY=$OS_ID; detect_lookalike ;;
+    kali|parrot) die "$OS_NAME est une distribution d'audit, avec ses propres dépôts : non prise en charge." ;;
+    devuan)   die "$OS_NAME n'a ni systemd ni les dépôts de Debian : non prise en charge." ;;
+    raspbian) die "Raspberry Pi OS 32 bits a ses propres paquets, incompatibles avec ceux de Debian : utiliser la version 64 bits." ;;
+    ucs|truenas|vyos|cumulus-linux|gardenlinux|ubuntu-core)
+      die "$OS_NAME s'administre par sa propre interface ou par image complète : ces réglages y seraient écrasés. Non pris en charge." ;;
     *)  # dérivés : base annoncée par os-release
       if [[ -n $ub ]]; then FAMILY=ubuntu; VERSION_ID=$(base_version ubuntu "$ub")
       elif [[ -n $db ]]; then FAMILY=debian; VERSION_ID=$(base_version debian "$db")
@@ -848,11 +855,29 @@ detect_system() {
   local av; av=$(apt-get --version 2>/dev/null | sed -n '1s/^apt \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
   read -r std two <<<"$av"; APT_VER=$(( ${std:-0} * 100 + ${two:-0} ))
   DETECTED_PROFILE=server
-  [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && command -v Xorg gnome-shell plasmashell >/dev/null 2>&1 && DETECTED_PROFILE=desktop
+  [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && command -v Xorg Xwayland gnome-shell plasmashell >/dev/null 2>&1 && DETECTED_PROFILE=desktop
   [[ $PROFILE == auto ]] && PROFILE=$DETECTED_PROFILE
   detect_virt
   detect_proxmox
   return 0
+}
+# detect_lookalike : systèmes qui s'annoncent « ID=debian » ou « ID=ubuntu » sans être une
+# Debian ou une Ubuntu ordinaire ; seuls un fichier, un paquet ou le noyau les trahissent.
+#   - administrés par leur interface : refusés ;
+#   - cartes (Raspberry Pi...) et MX Linux : dépôts et noyau de la distribution conservés.
+detect_lookalike() {
+  local k
+  [[ $(uname -r) == *truenas* ]] && die "TrueNAS s'administre par sa propre interface, apt y est désactivé. Non pris en charge."
+  for k in "openmediavault|OpenMediaVault" "zentyal-core|Zentyal"; do
+    installed "${k%%|*}" && die "${k#*|} s'administre par sa propre interface, qui écraserait ces réglages. Non pris en charge."
+  done
+  if [[ -e $MARKS/etc/rpi-issue ]]; then BOARD="Raspberry Pi OS"
+  elif [[ -n $(osr_get ARMBIAN_PRETTY_NAME) ]]; then BOARD=Armbian
+  elif [[ -e $MARKS/boot/dietpi/.version ]]; then BOARD=DietPi
+  elif grep -qs '^DISTRIB_ID="\?MX' "$MARKS/etc/lsb-release"; then BOARD="MX Linux"; fi
+  [[ -n $BOARD ]] || return 0
+  DERIVED=1; OS_NAME="$BOARD ($OS_NAME)"
+  note "$BOARD : dépôts et noyau de la distribution conservés."
 }
 # detect_proxmox : les produits Proxmox s'annoncent comme une Debian ordinaire dans
 # os-release ; seuls leurs paquets les distinguent. PROXMOX = nom du produit, ou vide.
@@ -1177,6 +1202,7 @@ apply_defaults() {
     note "--auto-reboot ignoré : rien n'est installé automatiquement en mode « $AUTO_UPDATES »."; AUTO_REBOOT=never
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
+  if [[ -n $BOARD && -n $KERNEL_FLAVOR ]]; then note "Noyau $KERNEL_FLAVOR refusé : $BOARD fournit le sien."; KERNEL_FLAVOR=""; fi
   protect_proxmox
   return 0
 }

@@ -66,12 +66,22 @@ expect() {
 # run NOM RC_ATTENDU FICHIER_OS_RELEASE [VAR=valeur...] -- options du script
 run() {
   local name=$1 want=$2 osr=$3; shift 3
+  [[ $osr == /* ]] || osr="$HERE/os-release/$osr"
   local envs=(); while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
   local log="$WORK/$name.log"
   env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$DNF4_PATH" \
-      OS_RELEASE="$HERE/os-release/$osr" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
+      OS_RELEASE="$osr" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
       OSTREE_FLAG="$WORK/absent" CURL_DIRECT=ok "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$log" 2>&1 </dev/null
   check "$name" "$want" $? "$log"
+}
+
+# osr ID ID_LIKE VERSION_ID PLATFORM_ID [ligne...] : os-release fabriqué ; affiche son chemin.
+# Valeurs relevées dans github.com/chef/os_release et phpsysinfo (décembre 2026).
+osr() {
+  local f="$WORK/osr-$1-$3"
+  { echo "ID=\"$1\""; echo "NAME=\"$1\""; echo "PRETTY_NAME=\"$1 $3\""; echo "ID_LIKE=\"$2\""; echo "VERSION_ID=\"$3\""; [[ -z $4 ]] || echo "PLATFORM_ID=\"$4\""
+    shift 4; printf '%s\n' "$@"; } > "$f"
+  echo "$f"
 }
 
 echo "== Analyse statique"
@@ -180,6 +190,28 @@ expect al2023-fige 'releasever=latest ' absent
 run xcpng     1 xcpng    -- --no-apps
 run debian    1 debian   -- --no-apps
 run immuable  1 fedora44 RPM_FEDORA=44 OSTREE_FLAG="$HERE/os-release/fedora44" -- --no-apps
+
+echo "== Systèmes qui se disent proches de Red Hat ou de Fedora"
+run azure4      1 "$(osr azurelinux fedora 4.0 '')" RPM_FEDORA=43 -- --no-apps;               expect azure4 'ses propres dépôts'
+run mariner2    1 "$(osr mariner '' 2.0 '')" -- --no-apps
+run qubes       1 "$(osr qubes '' 4.3 '')" RPM_FEDORA=41 -- --no-apps;                        expect qubes 'hyperviseur'
+run virtuozzo8  1 "$(osr virtuozzo 'rhel fedora' 8 platform:el8)" RPM_RHEL=8 -- --no-apps;    expect virtuozzo8 'hyperviseur'
+run xcp-maj     1 "$(osr XCP-ng 'centos rhel fedora' 7.4.1 '')" RPM_RHEL=7 -- --no-apps;      expect xcp-maj 'hyperviseur'
+run anolis8     1 "$(osr anolis 'rhel fedora centos' 8.8 platform:an8)" RPM_RHEL=8 -- --no-apps
+run opencloudos 1 "$(osr OpenCloudOS 'rhel fedora' 8.6 platform:oc8)" RPM_RHEL=8 -- --no-apps
+run tencent3    1 "$(osr tencentos 'rhel fedora centos' 3.1 platform:el8)" RPM_RHEL=8 -- --no-apps
+run alinux3     1 "$(osr alinux 'rhel fedora centos anolis' 3 platform:al8)" RPM_RHEL=8 -- --no-apps
+run nethserver  1 "$(osr nethserver 'rhel fedora' 7 '')" RPM_RHEL=7 -- --no-apps;             expect nethserver 'propre interface'
+run mageia      1 "$(osr mageia 'mandriva fedora' 9 '')" -- --no-apps;                        expect mageia 'ni de Fedora ni de RHEL'
+run amzn2027    1 "$(osr amzn fedora 2027 platform:al2027)" -- --no-apps
+run faux-clone  1 "$(osr inconnu 'rhel fedora' 9.1 platform:xx9)" RPM_RHEL=9 -- --no-apps;    expect faux-clone 'annonce « platform:xx9 »'
+run cloudlinux  0 "$(osr cloudlinux 'rhel centos fedora' 9.8 platform:el9)" RPM_RHEL=9 -- --apps elrepo,admin --kernel lt
+expect cloudlinux 'CloudLinux fournit le sien'
+expect cloudlinux 'elrepo-release|kernel-lt$' absent
+run kitten      0 "$(osr almalinux 'rhel centos fedora' 10 platform:el10 'NAME="AlmaLinux Kitten"')" RPM_RHEL=10 -- --no-apps
+expect kitten 'préversion'
+run eurolinux   0 "$(osr eurolinux 'rhel fedora centos' 9.4 platform:el9)" RPM_RHEL=9 -- --no-apps;  expect eurolinux "plus maintenue"
+run nobara-nu   0 "$(osr nobara 'rhel centos fedora' 43 platform:f43)" PATH="$DNF5_PATH" -- --no-apps; expect nobara-nu 'Fedora 43'
 
 echo "== Pilotage des mises à jour"
 # Pendant l'exécution : un mode par gestionnaire de paquets, exclusions ponctuelles

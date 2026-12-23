@@ -16,9 +16,10 @@ ko() { FAIL=$((FAIL + 1)); echo "  ÉCHEC  $1"; }
 # run NOM CODE OS_RELEASE [VAR=valeur...] -- options
 run() {
   local name=$1 want=$2 osr=$3 envs=() rc; shift 3
+  [[ $osr == /* ]] || osr="$HERE/os-release/$osr"
   while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
   env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$HERE/stubs-deb:$HERE/stubs:/usr/bin:/bin" TODAY=2026-12-22 FIREWALLD=off \
-    OS_RELEASE="$HERE/os-release/$osr" APT_DIR="$WORK/apt" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
+    OS_RELEASE="$osr" MARKS="$WORK/absent" APT_DIR="$WORK/apt" SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
     "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$WORK/$name.log" 2>&1 </dev/null; rc=$?
   if [[ $rc == "$want" ]] && ! grep -qE 'command not found|commande introuvable|syntax error|unbound variable|: (line|ligne) [0-9]+ ?:' "$WORK/$name.log"; then ok "$name (code $rc)"
   else ko "$name (code $rc, attendu $want)"; tail -n 5 "$WORK/$name.log"; fi
@@ -32,6 +33,15 @@ FULL=(--apps "chrome,edge,brave,vscode,intune,office,remmina,vlc,keepassxc,nvidi
       --groups "development,virtualization,security,server-tools" --php 8.3 --nodejs 22 --postgresql 17 --java "17,21" --python 3.12
       --packages "nginx,git" --hold nginx --firmware check --backports --auto-updates security --auto-reboot when-needed --auto-time 00:15
       --flatpaks slack --firewall enable --admin-source 10.0.0.0/8 --profile desktop --no-reboot)
+
+# osr ID ID_LIKE VERSION_ID PLATFORM_ID [ligne...] : os-release fabriqué ; affiche son chemin.
+# Valeurs relevées dans github.com/chef/os_release et phpsysinfo (décembre 2026).
+osr() {
+  local f="$WORK/osr-$1-$3"
+  { echo "ID=\"$1\""; echo "NAME=\"$1\""; echo "PRETTY_NAME=\"$1 $3\""; echo "ID_LIKE=\"$2\""; echo "VERSION_ID=\"$3\""; [[ -z $4 ]] || echo "PLATFORM_ID=\"$4\""
+    shift 4; printf '%s\n' "$@"; } > "$f"
+  echo "$f"
+}
 
 echo "== Analyse statique et code commun"
 if bash -n "$SCRIPT"; then ok "bash -n"; else ko "bash -n"; fi
@@ -58,6 +68,27 @@ expect refus-alma9 'ConfigEL.sh'
 run refus-perime 1 deb9 TODAY=2027-07-01 -- --no-apps
 run refus-app 1 deb13 -- --apps nimporte
 run refus-jeton 1 ub2004 UBUNTU_PRO_TOKEN='abc;id' -- --no-apps
+
+echo "== Systèmes qui s'annoncent comme une Debian ou une Ubuntu ordinaire"
+run truenas 1 deb12 NOYAU=6.12.15-production+truenas -- --no-apps; expect truenas 'TrueNAS'
+run omv 1 deb13 INSTALLED=openmediavault -- --no-apps;             expect omv 'OpenMediaVault'
+run zentyal 1 ub2404 INSTALLED=zentyal-core -- --no-apps;          expect zentyal 'Zentyal'
+mkdir -p "$WORK/rpi/etc" "$WORK/mx/etc" "$WORK/dietpi/boot/dietpi"
+: > "$WORK/rpi/etc/rpi-issue"; echo 'DISTRIB_ID=MX' > "$WORK/mx/etc/lsb-release"; : > "$WORK/dietpi/boot/dietpi/.version"
+run rpi 0 deb13 MARKS="$WORK/rpi" -- --apps docker,admin --kernel backports
+expect rpi 'Raspberry Pi OS : dépôts et noyau'
+expect rpi 'Noyau backports refusé'
+expect rpi 'linux-image|configdeb-components' absent
+run mx 0 deb12 MARKS="$WORK/mx" -- --no-apps;                      expect mx 'MX Linux : dépôts et noyau'
+run dietpi 0 deb12 MARKS="$WORK/dietpi" -- --no-apps;              expect dietpi 'DietPi : dépôts'
+run armbian 0 "$(osr debian '' 12 '' 'VERSION_CODENAME=bookworm' 'ARMBIAN_PRETTY_NAME="Armbian 26.11 bookworm"')" -- --no-apps; expect armbian 'Armbian : dépôts'
+expect deb13 'dépôts et noyau de la distribution conservés' absent
+run ucs 1 "$(osr ucs debian 5.2-8 '' 'VERSION_CODENAME=bookworm')" -- --no-apps;  expect ucs 'propre interface'
+run truenas27 1 "$(osr truenas '' 27.0 '')" -- --no-apps
+run devuan 1 "$(osr devuan debian 6 '')" -- --no-apps;             expect devuan 'systemd'
+run raspbian 1 "$(osr raspbian debian 13 '')" -- --no-apps;        expect raspbian '64 bits'
+run parrot 1 "$(osr parrot debian 7.4 '')" -- --no-apps;           expect parrot 'audit'
+run tuxedo-debian 1 "$(osr tuxedo debian 1 '' 'DEBIAN_CODENAME=forky')" -- --no-apps
 
 echo "== Proxmox"
 run pve 0 deb13 INSTALLED="pve-manager proxmox-ve" -- --firewall enable --kernel backports --upgrade safe --auto-updates all \
