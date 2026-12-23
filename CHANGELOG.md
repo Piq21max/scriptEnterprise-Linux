@@ -4,10 +4,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les
 
 ## [2026.12.1] – 23/12/2026
 
-Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.1, `ConfigEL.sh` 8.8, `ConfigDEB.sh` 1.1 et `ConfigSUSE.sh` 1.0.
+Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.1, `ConfigEL.sh` 8.8, `ConfigDEB.sh` 1.1, `ConfigSUSE.sh` 1.0 et `ConfigBSD.sh` 1.0.
 
 ### Ajouté
 - **`ConfigLinux.sh`** : lanceur unique. Il reconnaît le système, règle le proxy, vérifie l'empreinte du script adapté puis le lance ([documentation](docs/lanceur.md), [ADR-011](docs/adr/ADR-011-lanceur.md)).
+- **`ConfigBSD.sh` 1.0** : FreeBSD 14 et 15, OpenBSD 7.9 et 8.0, NetBSD 10 et 11, en `sh` et sans lanceur ([documentation](docs/configbsd.md), [ADR-012](docs/adr/ADR-012-bsd.md)). Essayé dans six machines virtuelles.
+- Raspberry Pi OS, Armbian, DietPi et MX Linux reconnus par `ConfigDEB.sh` : leurs dépôts et leur noyau sont conservés.
 - Versions publiées avec sommes de contrôle et attestation signée.
 - **`ConfigSUSE.sh` 1.0** : SUSE Linux Enterprise 15 SP4 à 16.1, openSUSE Leap 16.0 / 16.1 et Tumbleweed ([documentation](docs/configsuse.md), [ADR-009](docs/adr/ADR-009-suse-code-commun.md)).
 - **`ConfigDEB.sh` 1.1** : Proxmox détecté ; pare-feu, noyau, Cockpit, conteneurs, libvirt et redémarrage automatique écartés ; mise à jour annulée si elle supprimait des paquets de Proxmox ([ADR-010](docs/adr/ADR-010-perimetre-des-systemes.md)).
@@ -30,6 +32,9 @@ Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.
 ### Corrigé
 - `/usr/sbin` et `/sbin` ajoutés au chemin : `su` sans tiret les oublie sur Debian.
 - `ConfigEL.sh` acceptait XCP-ng et XenServer comme des dérivés de CentOS : désormais refusés.
+- Systèmes acceptés à tort parce qu'ils déclarent une base Red Hat, Debian ou SUSE sans en utiliser les paquets, ou qu'une interface web les administre : désormais refusés avec une explication. Red Hat : Azure Linux, Photon OS, Virtuozzo, openEuler, Anolis, Alibaba Cloud Linux, TencentOS, OpenCloudOS, NethServer, ClearOS, Qubes OS, Mageia, OpenMandriva. Debian : TrueNAS, OpenMediaVault, Zentyal, Univention, Parrot, Devuan, VyOS, Cumulus Linux, Garden Linux, Ubuntu Core. SUSE : images immuables.
+- openSUSE Leap 16.1 : fin de support corrigée (30/11/2028).
+- Un `.curlrc` de root ne peut plus modifier les téléchargements.
 
 ## [ConfigDEB 1.0] – 22/12/2026
 

@@ -13,8 +13,8 @@ Dates relevées en décembre 2026 (suse.com/lifecycle, en.opensuse.org/Lifetime)
 | SLE 15 SP7 | 31/07/2031 | 31/07/2034 (LTSS), 12/2037 (LTSS Core) |
 | SLE 15 SP6 | terminé | 31/12/2028 (LTSS) |
 | SLE 15 SP5 | terminé | 31/12/2027 (LTSS) |
-| SLE 15 SP4 | terminé | 31/12/2026 (LTSS) |
-| openSUSE Leap 16.1 | 10/2028 (estimée : 24 mois après sa sortie) | – |
+| SLE 15 SP4 | terminé | 31/12/2026 (LTSS) ; refusée ensuite |
+| openSUSE Leap 16.1 | 30/11/2028 | – |
 | openSUSE Leap 16.0 | 10/2027 | – |
 | openSUSE Tumbleweed | publication continue | – |
 

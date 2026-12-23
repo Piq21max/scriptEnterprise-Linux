@@ -13,9 +13,11 @@
 #    - Ubuntu 18.04, 20.04 LTS  : Ubuntu Pro (ESM)
 #    - Ubuntu 14.04, 16.04 LTS  : Ubuntu Pro + option Legacy
 #    - Proxmox VE, Backup Server, Mail Gateway : détectés, réglages risqués écartés
-#    - dérivés déclarant leur base (Linux Mint, LMDE, Pop!_OS...) : non testés
+#    - Raspberry Pi OS 64 bits, Armbian, DietPi, MX Linux : reconnus, dépôts et noyau gardés
+#    - dérivés déclarant leur base (Linux Mint, LMDE, Pop!_OS...)
 #  Refusés (message explicite) : versions sans aucun support, Debian testing /
-#    unstable, Kali (distribution à publication continue), distributions non deb.
+#    unstable, Kali, Parrot, Devuan, serveurs administrés par leur propre interface
+#    (TrueNAS, OpenMediaVault, Univention, Zentyal...), distributions non deb.
 #
 #  Utilisation
 #    ./ConfigDEB.sh                  assistant : 7 étapes de questions, puis exécution
@@ -49,8 +51,8 @@
 #    - AppArmor n'est jamais assoupli ; ses refus sont signalés dans le bilan.
 #    - Mots de passe et jetons : jamais en option (visibles dans ps).
 #    - Compatible bash 4.3 (Ubuntu 14.04).
-#    - Les fonctions communes avec ConfigEL.sh sont identiques dans les deux
-#      scripts : tests/check-common.sh le vérifie (liste : tests/common-functions.txt).
+#    - Les fonctions communes à tous les scripts viennent de commun/fonctions.sh et y
+#      sont recopiées par outils/commun.sh : les modifier là-bas, pas ici.
 # =============================================================================
 # shellcheck disable=SC2329  # fonctions appelées par leur nom : app_<clé>, valid_<type>, trap
 set -o pipefail   # échec d'un tube = échec de la commande
@@ -112,11 +114,12 @@ INTERACTIVE=$U
 DRY_RUN=0
 
 # ------------------------------ État interne ---------------------------------
-# OS_RELEASE, APT_DIR, TODAY, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
+# OS_RELEASE, MARKS, APT_DIR, TODAY, SYSFS_PCI, SYSFS_DMI et CONTAINER_FLAGS peuvent être
 # surchargés par l'environnement pour tester le script en simulant un autre système.
 readonly SCRIPT_NAME=${0##*/}
 readonly OS_RELEASE=${OS_RELEASE:-/etc/os-release}
 readonly APT_DIR=${APT_DIR:-/etc/apt}
+readonly MARKS=${MARKS:-}                  # racine des fichiers témoins (voir detect_lookalike)
 readonly SYSFS_PCI=${SYSFS_PCI:-/sys/bus/pci/devices}
 readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}
 readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}
@@ -135,7 +138,7 @@ WARNINGS=(); NOTICES=(); APT=()
 REBOOT_NEEDED=0; IS_VM=0; PROXY_SRC=""; START=$SECONDS
 FAMILY=""; REL=""; CODENAME=""; VER=0; DERIVED=0; PHASE=""; PHASE_END=""; APT_VER=0; LTS=0; ARCHIVED=0
 HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); SVC_MANUAL=(); TMP_HOLD=(); TMP_FILES=()
-EDGE_DONE=0; PROXMOX=""; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
+EDGE_DONE=0; PROXMOX=""; BOARD=""; OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
 
@@ -156,9 +159,8 @@ installed() {
     dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q '^install ok installed' || return 1
   done
 }
-# shown ARGS : texte d'une commande prêt à afficher, mot de passe du proxy masqué
-# (option --proxypassword de subscription-manager, et partout ailleurs s'il fait au
-# moins 4 caractères : plus court, le masquer déformerait le reste du texte).
+# shown ARGS : texte d'une commande prêt à afficher, mot de passe du proxy masqué s'il fait
+# au moins 4 caractères (plus court, le masquer déformerait le reste du texte).
 shown() {
   local s="$*"
   if [[ -n $PROXY_PASS ]]; then
@@ -314,7 +316,7 @@ add_key() {
   [[ -s $dst ]] && return 0
   if (( DRY_RUN )); then info "[simulation] clé $2 -> $dst"; return 0; fi
   mktmp t || return 1
-  curl -fsSL --retry 3 --max-time 60 -o "$t" "$2" || { warn "Clé introuvable : $2"; return 1; }
+  curl -q -fsSL --retry 3 --max-time 60 -o "$t" "$2" || { warn "Clé introuvable : $2"; return 1; }
   h=$(mktemp -d); chmod 700 "$h"
   if grep -q 'BEGIN PGP' "$t"; then
     gpg --batch --yes --homedir "$h" --dearmor -o "$t.gpg" "$t" 2>/dev/null; TMP_FILES+=("$t.gpg")
@@ -381,13 +383,10 @@ dedupe_repo() {
 # ---- Services (systemd ; Upstart sur Ubuntu 14.04) et pare-feu (ufw) ----------
 # Sous Debian et Ubuntu, un paquet active et démarre lui-même son service : ces
 # fonctions le confirment et couvrent les services laissés inactifs.
-# Le script peut tourner sans systemd actif (chroot, %post de kickstart, conteneur) :
-# les services sont alors seulement activés (démarrage au prochain boot) et le
-# pare-feu est réglé hors ligne (firewall-offline-cmd).
-# SELinux : aucun booléen, aucun module ni mode n'est modifié. Les fichiers sont
-# écrits en place (jamais déplacés depuis /tmp) et gardent donc le contexte prévu
-# pour leur dossier ; les refus (AVC) survenus pendant l'exécution sont comptés
-# dans le bilan (do_checks).
+# Sans systemd actif (chroot, fin d'installation preseed, conteneur), ils sont seulement
+# activés et démarreront au prochain démarrage ; les règles ufw, elles, sont enregistrées.
+# AppArmor : aucun profil n'est modifié ; les refus survenus pendant l'exécution sont
+# comptés dans le bilan (do_checks).
 systemd_running() { [[ -d /run/systemd/system ]]; }
 # svc_enable UNITÉ... : active au démarrage et démarre tout de suite si systemd tourne.
 svc_enable() {
@@ -450,7 +449,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # si aucun proxy n'est donné. Les identifiants passent par l'entrée de curl, pas par ps.
 # Délai : 8 s, modifiable par la variable d'environnement NET_TIMEOUT.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -821,12 +820,16 @@ detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
   local id like ub db today std two three n2 n3
   id=$(osr_get ID); like=" $(osr_get ID_LIKE) "
-  OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
+  id=${id,,}; OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
   VERSION_ID=$(osr_get VERSION_ID)
   ub=$(osr_get UBUNTU_CODENAME); db=$(osr_get DEBIAN_CODENAME)
   case $OS_ID in
-    debian|ubuntu) FAMILY=$OS_ID ;;
-    kali) die "Kali Linux est à publication continue (dépôts propres, sans version stable) : non prise en charge." ;;
+    debian|ubuntu) FAMILY=$OS_ID; detect_lookalike ;;
+    kali|parrot) die "$OS_NAME est une distribution d'audit, avec ses propres dépôts : non prise en charge." ;;
+    devuan)   die "$OS_NAME n'a ni systemd ni les dépôts de Debian : non prise en charge." ;;
+    raspbian) die "Raspberry Pi OS 32 bits a ses propres paquets, incompatibles avec ceux de Debian : utiliser la version 64 bits." ;;
+    ucs|truenas|vyos|cumulus-linux|gardenlinux|ubuntu-core)
+      die "$OS_NAME s'administre par sa propre interface ou par image complète : ces réglages y seraient écrasés. Non pris en charge." ;;
     *)  # dérivés : base annoncée par os-release
       if [[ -n $ub ]]; then FAMILY=ubuntu; VERSION_ID=$(base_version ubuntu "$ub")
       elif [[ -n $db ]]; then FAMILY=debian; VERSION_ID=$(base_version debian "$db")
@@ -852,11 +855,29 @@ detect_system() {
   local av; av=$(apt-get --version 2>/dev/null | sed -n '1s/^apt \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
   read -r std two <<<"$av"; APT_VER=$(( ${std:-0} * 100 + ${two:-0} ))
   DETECTED_PROFILE=server
-  [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && command -v Xorg gnome-shell plasmashell >/dev/null 2>&1 && DETECTED_PROFILE=desktop
+  [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && command -v Xorg Xwayland gnome-shell plasmashell >/dev/null 2>&1 && DETECTED_PROFILE=desktop
   [[ $PROFILE == auto ]] && PROFILE=$DETECTED_PROFILE
   detect_virt
   detect_proxmox
   return 0
+}
+# detect_lookalike : systèmes qui s'annoncent « ID=debian » ou « ID=ubuntu » sans être une
+# Debian ou une Ubuntu ordinaire ; seuls un fichier, un paquet ou le noyau les trahissent.
+#   - administrés par leur interface : refusés ;
+#   - cartes (Raspberry Pi...) et MX Linux : dépôts et noyau de la distribution conservés.
+detect_lookalike() {
+  local k
+  [[ $(uname -r) == *truenas* ]] && die "TrueNAS s'administre par sa propre interface, apt y est désactivé. Non pris en charge."
+  for k in "openmediavault|OpenMediaVault" "zentyal-core|Zentyal"; do
+    installed "${k%%|*}" && die "${k#*|} s'administre par sa propre interface, qui écraserait ces réglages. Non pris en charge."
+  done
+  if [[ -e $MARKS/etc/rpi-issue ]]; then BOARD="Raspberry Pi OS"
+  elif [[ -n $(osr_get ARMBIAN_PRETTY_NAME) ]]; then BOARD=Armbian
+  elif [[ -e $MARKS/boot/dietpi/.version ]]; then BOARD=DietPi
+  elif grep -qs '^DISTRIB_ID="\?MX' "$MARKS/etc/lsb-release"; then BOARD="MX Linux"; fi
+  [[ -n $BOARD ]] || return 0
+  DERIVED=1; OS_NAME="$BOARD ($OS_NAME)"
+  note "$BOARD : dépôts et noyau de la distribution conservés."
 }
 # detect_proxmox : les produits Proxmox s'annoncent comme une Debian ordinaire dans
 # os-release ; seuls leurs paquets les distinguent. PROXMOX = nom du produit, ou vide.
@@ -935,8 +956,6 @@ pro_cmd() { local c; for c in pro ua; do command -v "$c" >/dev/null 2>&1 && { ec
 pro_attached() { local c; c=$(pro_cmd) && "$c" status --format json 2>/dev/null | grep -Eq '"attached": ?true'; }
 
 # ======================== 10. ASSISTANT INTERACTIF ===========================
-# Sept étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
-# modifié sur la machine avant la confirmation qui suit le récapitulatif.
 # Sept étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
 # modifié sur la machine avant la confirmation qui suit le récapitulatif.
 # title TEXTE : titre d'une étape de l'assistant
@@ -1183,6 +1202,7 @@ apply_defaults() {
     note "--auto-reboot ignoré : rien n'est installé automatiquement en mode « $AUTO_UPDATES »."; AUTO_REBOOT=never
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
+  if [[ -n $BOARD && -n $KERNEL_FLAVOR ]]; then note "Noyau $KERNEL_FLAVOR refusé : $BOARD fournit le sien."; KERNEL_FLAVOR=""; fi
   protect_proxmox
   return 0
 }
@@ -1254,7 +1274,6 @@ start_log() {
 }
 
 # ===================== 11. APPLICATIONS COMPLÉMENTAIRES ======================
-# Ajouter une application : clé dans APP_KEYS, app_label, app_ok et app_<clé>.
 # Ajouter une application : sa clé dans APP_KEYS (section 2), son libellé
 # (app_label), sa règle d'applicabilité (app_ok) et sa fonction app_<clé>.
 has_app() { [[ ,$APPS, == *",$1,"* ]]; }                       # has_app CLÉ : application choisie
@@ -1684,7 +1703,7 @@ microsoft_repo() {
   url_ok "$u" || { note "Microsoft ne publie pas pour $REL ; ignoré."; return 0; }
   if (( DRY_RUN )); then info "[simulation] installation de $u"; return 0; fi
   t=$(mktemp -d); TMP_FILES+=("$t"); chmod 755 "$t"
-  run curl -fsSL --retry 3 -o "$t/ms.deb" "$u" && run dpkg -i "$t/ms.deb" || return 0
+  run curl -q -fsSL --retry 3 -o "$t/ms.deb" "$u" && run dpkg -i "$t/ms.deb" || return 0
   for f in "$APT_DIR"/sources.list.d/microsoft-prod.list "$APT_DIR"/sources.list.d/microsoft-prod.sources; do [[ -f $f ]] && repo_check "$f"; done
   try "${APT[@]}" -qq update
 }
@@ -1784,7 +1803,7 @@ do_apps() {
     else info "$(app_label "$k") : non applicable ici ($REL, $ARCH, $(profile_label "$PROFILE")), ignoré."; fi
   done
 }
-# do_flatpak : Flathub (filtre Fedora retiré), mise à jour, applications choisies.
+# do_flatpak : Flathub, mise à jour, applications choisies.
 do_flatpak() {
   (( ENABLE_FLATPAK )) || return 0
   step "Flatpak"

@@ -61,6 +61,7 @@ if "$ROOT/outils/commun.sh" --verifier; then PASS=$((PASS + 1)); else FAIL=$((FA
 if "$ROOT/outils/empreintes.sh" --verifier; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); fi
 
 echo "== Reconnaissance du système"
+mkdir "$WORK/bsd"; printf '#!/bin/sh\necho FreeBSD\n' > "$WORK/bsd/uname"; chmod +x "$WORK/bsd/uname"
 for f in "$HERE"/os-release/*; do
   n=${f##*/}
   case $n in
@@ -70,6 +71,7 @@ for f in "$HERE"/os-release/*; do
   esac
   t "$n -> $want" 0 "$want.sh est vérifié" -- env PATH="$p:/usr/bin:/bin" OS_RELEASE="$f" "$L" --check --offline
 done
+t "FreeBSD (bash installé) : renvoi vers ConfigBSD.sh" 1 'ConfigBSD.sh' -- env PATH="$WORK/bsd:/usr/bin:/bin" "$L" --check --offline
 printf 'ID=arch\nPRETTY_NAME="Arch Linux"\n' > "$WORK/arch"; t "Arch refusée" 1 'non prise en charge' -- env OS_RELEASE="$WORK/arch" "$L" --check --offline
 printf 'ID=alpine\nPRETTY_NAME="Alpine"\n' > "$WORK/alpine"; t "Alpine : renvoi vers les modèles" 1 'conteneurs/' -- env OS_RELEASE="$WORK/alpine" "$L" --check --offline
 printf 'ID=debian\nPRETTY_NAME="$(touch %s/piege)"\n' "$WORK" > "$WORK/hostile"

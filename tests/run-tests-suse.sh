@@ -16,9 +16,10 @@ ko() { FAIL=$((FAIL + 1)); echo "  ÉCHEC  $1"; }
 # run NOM CODE OS_RELEASE [VAR=valeur...] -- options
 run() {
   local name=$1 want=$2 osr=$3 envs=() rc; shift 3
+  [[ $osr == /* ]] || osr="$HERE/os-release/$osr"
   while [[ $1 != -- ]]; do envs+=("$1"); shift; done; shift
   env -i HOME="${HOME:-/tmp}" TERM=dumb TMPDIR="$WORK" PATH="$HERE/stubs-suse:$HERE/stubs:/usr/bin:/bin" TODAY=2026-12-22 FIREWALLD=off \
-    OS_RELEASE="$HERE/os-release/$osr" ZYPP_DIR="$WORK/repos.d" ROOT_OPTS=rw SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
+    OS_RELEASE="$osr" ZYPP_DIR="$WORK/repos.d" ROOT_OPTS=rw SYSFS_PCI="$HERE/pci" SYSFS_DMI="$WORK/absent" CONTAINER_FLAGS="$WORK/absent" \
     "${envs[@]}" bash "$SCRIPT" -n --yes "$@" >"$WORK/$name.log" 2>&1 </dev/null; rc=$?
   if [[ $rc == "$want" ]] && ! grep -qE 'command not found|commande introuvable|syntax error|unbound variable|: (line|ligne) [0-9]+ ?:' "$WORK/$name.log"; then ok "$name (code $rc)"
   else ko "$name (code $rc, attendu $want)"; tail -n 5 "$WORK/$name.log"; fi
@@ -65,6 +66,8 @@ expect refus-alma9 'ConfigEL.sh'
 expect refus-deb13 'ConfigDEB.sh'
 expect refus-slmicro 'immuable'
 run refus-immuable 1 leap161 ROOT_OPTS=ro,relatime -- --no-apps
+{ cat "$HERE/os-release/sles161"; echo 'VARIANT_ID="server-sap-transactional"'; } > "$WORK/transactionnel"
+run refus-transactionnel 1 "$WORK/transactionnel" -- --no-apps; expect refus-transactionnel 'mode immuable'
 run refus-perime 1 sles154 TODAY=2027-01-01 -- --no-apps
 run refus-app 1 leap161 -- --apps hashicorp
 run refus-option 1 leap161 -- --php 8.3

@@ -239,7 +239,7 @@ url_ok() { local c; c=$(http_code "$1" "$PROXY_URL"); [[ $c == [23]* ]]; }
 import_key() {
   (( DRY_RUN )) && { info "[simulation] import de la clé $1"; return 0; }
   local t; mktmp t || return 1
-  curl -fsSL --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
+  curl -q -fsSL --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
   run rpm --import "$t"
 }
 repo_known() { grep -qsF -- "${1%/}" "$ZYPP_DIR"/*.repo; }        # adresse déjà déclarée ?
@@ -360,7 +360,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # http_code URL [PROXY] : code HTTP obtenu (000 si injoignable) ; identifiants par
 # l'entrée de curl, pas par ps.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -662,7 +662,7 @@ support_info() {
     "sle 16.0")  echo "2027-11-30 2030-11-30 -" ;;
     "sle 16.1")  echo "2028-11-30 2031-11-30 -" ;;
     "leap 16.0") echo "2027-10-31 - -" ;;
-    "leap 16.1") echo "2028-10-31 - -" ;;
+    "leap 16.1") echo "2028-11-30 - -" ;;
   esac
 }
 # detect_system : FAMILY (sle | leap | tumbleweed), VERSION_ID, VER (1507, 1600 ;
@@ -671,7 +671,7 @@ detect_system() {
   [[ -r $OS_RELEASE ]] || die "$OS_RELEASE introuvable : distribution non reconnue."
   local id like today gen ltss core opts m o
   id=$(osr_get ID); like=" $(osr_get ID_LIKE) "; VERSION_ID=$(osr_get VERSION_ID)
-  OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
+  id=${id,,}; OS_ID=${id:-inconnu}; OS_NAME=$(osr_get PRETTY_NAME); OS_NAME=${OS_NAME:-$OS_ID}
   ARCH=$(uname -m)
   case $OS_ID in
     sles|sled|sles_sap|sle_hpc|sle-bci) FAMILY=sle ;;
@@ -682,7 +682,8 @@ detect_system() {
        elif [[ $OS_ID == debian || $like == *" debian "* || $like == *" ubuntu "* ]]; then die "$OS_NAME : système à paquets deb, utiliser ConfigDEB.sh."
        else die "Distribution non prise en charge : $OS_NAME (ni SUSE Linux Enterprise, ni openSUSE)."; fi ;;
   esac
-  # Mode immuable de Leap 16.1 / SLE 16.1 : racine montée en lecture seule
+  # Mode immuable de Leap 16.1 / SLE 16.1 : annoncé par VARIANT_ID, ou racine en lecture seule
+  [[ $(osr_get VARIANT_ID) == *transactional* ]] && die "$OS_NAME en mode immuable (transactional-update) : non pris en charge."
   opts=${ROOT_OPTS-}
   if [[ -z ${ROOT_OPTS+x} ]]; then         # sans awk, absent des systèmes minimaux
     while read -r _ m _ o _; do [[ $m == / ]] && opts=$o; done < /proc/mounts
@@ -1272,7 +1273,7 @@ do_thirdparty() {
     elif [[ -f $f ]]; then info "Déjà présent : dépôt Microsoft"
     elif ! url_ok "https://packages.microsoft.com/config/$d/prod.repo"; then note "Dépôt Microsoft : non publié pour $REL ; ignoré."
     elif (( DRY_RUN )); then info "[simulation] dépôt https://packages.microsoft.com/config/$d/prod.repo"
-    elif import_key "$MS_KEY" && import_key "$MS_KEY2" && mktmp t && curl -fsSL -o "$t" "https://packages.microsoft.com/config/$d/prod.repo"; then
+    elif import_key "$MS_KEY" && import_key "$MS_KEY2" && mktmp t && curl -q -fsSL -o "$t" "https://packages.microsoft.com/config/$d/prod.repo"; then
       write_file "$f" "$(<"$t")" 644 && repo_check "$(sed -n 's/^\[\(.*\)\].*/\1/p' "$f" | head -n 1)"
     fi
   fi

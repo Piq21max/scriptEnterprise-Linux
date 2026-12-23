@@ -49,9 +49,9 @@ readonly SCRIPT_VERSION="2026.12.1"          # = étiquette « v2026.12.1 » du 
 readonly SOURCE_URL="https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux"
 # « version empreinte » de chaque script. Écrites par outils/empreintes.sh : ne pas les
 # modifier à la main.
-readonly SUM_ConfigEL="8.8 0bbe81989bf1ad98eabd553055fb6ca1b3f312ccf26594bc3b3f8e20bb7b2cc4"
-readonly SUM_ConfigDEB="1.1 235dbb7ec3e25f44f31fa7643a96f5c974e60320acb9b83fc2d29c80b6d12ab1"
-readonly SUM_ConfigSUSE="1.0 a7a106179b943bd30a69ed007e1cb05f8972403563de4c7a6f733ad81f220104"
+readonly SUM_ConfigEL="8.8 1fd6628c32427e3dfaf71166c28a603fcdaf400477b5337af838928e5eb8e6de"
+readonly SUM_ConfigDEB="1.1 c133a7dc6ac2e75b4230923b86883c4bdc7aa45ff1fb26d30cded2293a4821d9"
+readonly SUM_ConfigSUSE="1.0 7b51baea0e3b98b8467ba1ff3db7cc2c420609772b253ee8649add3eac2f1870"
 DEFAULT_PROXY=""     # proxy proposé, et utilisé par --yes si Internet ne répond pas en direct
 readonly TEST_URL="https://raw.githubusercontent.com/"
 readonly MAX_KB=2048                         # taille maximale acceptée d'un script
@@ -134,7 +134,7 @@ urlencode() {
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -308,17 +308,20 @@ osr_get() {
 # detect_child : choisit le script (CHILD). Le détail (version, support, systèmes refusés)
 # est l'affaire du script lancé, qui se vérifie lui-même.
 detect_child() {
+  case $(uname -s) in
+    *BSD|DragonFly) die "$(uname -sr) : utiliser ConfigBSD.sh (docs/configbsd.md du dépôt)." ;;
+  esac
   OS_RELEASE=${OS_RELEASE:-/etc/os-release}
   [[ -r $OS_RELEASE ]] || OS_RELEASE=/usr/lib/os-release
   [[ -r $OS_RELEASE ]] || die "Fichier os-release introuvable : distribution non reconnue."
   local id like tools t
-  id=$(osr_get ID); like=" $(osr_get ID_LIKE) "; OS_NAME=$(osr_get PRETTY_NAME)
+  id=$(osr_get ID); id=${id,,}; like=" $(osr_get ID_LIKE) "; OS_NAME=$(osr_get PRETTY_NAME)
   OS_NAME=${OS_NAME//[^[:print:]]/}; OS_NAME=${OS_NAME:-${id:-inconnu}}
   case $id in
     fedora|rhel|centos|ol|almalinux|rocky|scientific|amzn) CHILD=ConfigEL ;;
     debian|ubuntu)                                         CHILD=ConfigDEB ;;
     sles|sled|sles_sap|sle_hpc|opensuse-*)                 CHILD=ConfigSUSE ;;
-    alpine) die "$OS_NAME : utiliser les modèles du dossier conteneurs/ du dépôt." ;;
+    alpine) die "$OS_NAME : utiliser les modèles du dossier conteneurs/ du dépôt (en machine virtuelle : cloud-init)." ;;
     *) case $like in
          *" suse "*|*" opensuse "*)               CHILD=ConfigSUSE ;;
          *" debian "*|*" ubuntu "*)               CHILD=ConfigDEB ;;

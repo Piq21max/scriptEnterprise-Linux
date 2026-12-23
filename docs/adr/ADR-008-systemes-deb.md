@@ -23,7 +23,7 @@ Un second script autonome, `ConfigDEB.sh`, à côté de `ConfigEL.sh` dans `main
 
 ## Analyse des compromis
 
-L'option A garde chaque script autonome ([ADR-001](ADR-001-script-unique.md)). Son défaut, le code en double, est rendu visible par `tests/check-common.sh`. L'option B n'a ni vérifications hebdomadaires (GitHub ne planifie que la branche par défaut) ni visibilité.
+L'option A garde chaque script autonome ([ADR-001](ADR-001-script-unique.md)). Son défaut, le code en double, est rendu visible par un contrôle automatique (remplacé depuis par une source unique : [ADR-009](ADR-009-suse-code-commun.md)). L'option B n'a ni vérifications hebdomadaires (GitHub ne planifie que la branche par défaut) ni visibilité.
 
 ## Conséquences
 

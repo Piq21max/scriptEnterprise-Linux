@@ -1,6 +1,6 @@
 # ConfigLinux.sh – le lanceur
 
-Point d'entrée unique. Il ne modifie rien lui-même : il choisit, vérifie et lance le script adapté, qui fait le travail.
+Point d'entrée unique sur Linux ; les BSD ont [leur propre script](configbsd.md). Il ne modifie rien lui-même : il choisit, vérifie et lance le script adapté, qui fait le travail.
 
 ## Ce qu'il fait, dans l'ordre
 

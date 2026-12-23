@@ -4,6 +4,8 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 
 ## Règles du script
 
+Pour les scripts Linux, en bash. Celles de `ConfigBSD.sh` suivent.
+
 - **Un seul fichier**, compatible **bash 4.2** (EL7) : pas de `set -u`, pas de `${var@Q}`, pas de tableaux associatifs déclarés implicitement, pas de `mapfile -d`.
 - **Aucune commande de modification en direct** : passer par `run` (échec = avertissement), `try` (étape facultative) ou `write_file`. C'est ce qui garantit la simulation (`-n`).
 - **Relançable** : détecter ce qui est déjà en place (`installed`, `known_repos`, fichier existant) avant d'agir.
@@ -13,7 +15,19 @@ Merci de votre intérêt. Ce guide résume les règles à respecter pour qu'une 
 - **Langue** : messages et commentaires en français ; chaque fonction précédée d'un commentaire qui dit ce qu'elle fait.
 - Indentation de 2 espaces, fins de ligne LF (voir `.editorconfig`).
 
-## Ajouter une application
+### ConfigBSD.sh
+
+Mêmes principes, mais en `sh` : bash n'est pas installé sur un BSD. Raisons : [ADR-012](docs/adr/ADR-012-bsd.md).
+
+- Pas de tableaux ni de `[[ ]]` ; `local` avec une seule variable par ligne.
+- Un secret passe par `emit`, jamais par `printf`, `echo` ou `<<` : sur OpenBSD, il serait visible dans `ps` ou écrit dans `/tmp`.
+- Pas d'option propre à GNU ou à un seul BSD : `sed -i`, `stat`, `date -d`, `sha256 -c`.
+- `|` entre guillemets dans un motif : `${x#*"|"}`.
+- Aucune étape ne doit pouvoir couper la session SSH.
+
+`commun/fonctions.sh` ne le concerne pas : une correction de logique commune est à reporter à la main.
+
+## Ajouter une application (Linux)
 
 1. Ajouter sa clé à `APP_KEYS` (section 2).
 2. Compléter `app_label`, `app_ok` (systèmes concernés) et, si utile, `app_hint` (section 12).
@@ -38,6 +52,8 @@ outils/empreintes.sh      # inscrit versions et empreintes dans ConfigLinux.sh e
 - `ConfigDEB.sh` : ajouter la version et ses trois dates à `support_info`, le numéro à `base_version`, un fichier `tests/os-release/`, et une ligne à la matrice de `real-deb.yml`.
 - `ConfigSUSE.sh` : ajouter la version et ses dates à `support_info`, un fichier `tests/os-release/`, et une ligne à la matrice de `real-suse.yml`.
 - S'il existe une image officielle, l'ajouter aux matrices de `real-systems.yml` et `real-install.yml`.
+- `ConfigBSD.sh` : ajouter la version et sa fin de support à `support_info`, puis une ligne à la matrice de `real-bsd.yml`.
+- **Un système qui déclare une base sans utiliser ses paquets doit être refusé** : ajouter son `ID` à la liste des refus et un cas de test.
 
 ## Vérifier avant d'envoyer
 
@@ -49,13 +65,14 @@ tests/run-tests.sh
 tests/run-tests-deb.sh
 tests/run-tests-suse.sh
 tests/run-tests-linux.sh
+tests/run-tests-bsd.sh            # avec mksh ou oksh, et de préférence busybox
 tests/conteneurs.sh alpine      # avec Docker
 # facultatif, avec Docker ou Podman :
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out rockylinux/rockylinux:9 \
   bash /src/tests/real-system.sh simulation EL9 dnf /out
 ```
 
-Les mêmes contrôles, et l'installation réelle sur 34 systèmes, ainsi que le lanceur sur 10 systèmes et derrière un proxy, tournent sur GitHub à chaque envoi (onglet **Actions**).
+Les mêmes contrôles, et l'installation réelle sur 34 systèmes, ainsi que le lanceur sur 10 systèmes et derrière un proxy, et `ConfigBSD.sh` dans six machines virtuelles, tournent sur GitHub à chaque envoi (onglet **Actions**).
 
 ## Publier une version
 

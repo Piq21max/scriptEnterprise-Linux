@@ -12,6 +12,7 @@ Les essais automatiques tournent dans des conteneurs. Cette liste couvre ce qu'i
 | 1 | openSUSE Leap 16.1 | `ConfigSUSE.sh` |
 | 2 | Fedora 45 (poste de travail) | `ConfigEL.sh` |
 | 2 | Proxmox VE 9 (dans une VM, **pas** un hyperviseur en service) | `ConfigDEB.sh` |
+| 2 | FreeBSD 15.2 et OpenBSD 8.0 | `ConfigBSD.sh` ([déroulé](#bsd)) |
 | 3 | Amazon Linux 2023, SLES 16.1 (version d'évaluation) | `ConfigEL.sh`, `ConfigSUSE.sh` |
 
 ## Déroulé, pour chaque machine
@@ -44,5 +45,20 @@ Ajouter `--firewall enable` sur Debian, Ubuntu et SUSE (sauf Proxmox), **en gard
 **Proxmox** : vérifier en plus que Cockpit, ufw et Docker ne sont **pas** installés, que `pveversion` répond et que les ponts réseau (`ip link show vmbr0`) sont intacts.
 
 **Derrière le proxy de l'entreprise**, si possible : refaire l'essai sans accès direct ; le proxy ne doit être demandé qu'une fois.
+
+## BSD
+
+Le système, le pare-feu, le proxy et le redémarrage sont déjà essayés automatiquement dans des machines virtuelles. Il reste à voir ce qui dépend de votre hyperviseur et de l'assistant. **Prendre un instantané et garder la console ouverte.**
+
+```sh
+sh ConfigBSD.sh -n --yes --apps admin,prometheus --firewall enable     # 1. simulation
+sh ConfigBSD.sh                                                        # 2. assistant, avec le pare-feu
+```
+
+- [ ] À la question sur la seconde connexion SSH, **ne pas répondre** : après 3 minutes, l'état d'avant est rétabli.
+- [ ] Relancer, ouvrir la seconde connexion, répondre oui : les règles restent après redémarrage.
+- [ ] L'agent de l'hyperviseur répond (adresse IP visible dans Proxmox ou VMware).
+- [ ] FreeBSD sur ZFS : `bectl list` montre un environnement `configbsd-…`.
+- [ ] Le lendemain, root a reçu le compte rendu des mises à jour automatiques.
 
 En cas de problème, garder le journal (`/var/log/config*/`) : c'est lui qui permet de corriger.

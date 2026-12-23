@@ -6,12 +6,13 @@
 | `ConfigEL.sh` | `run-tests.sh` | `real-system.sh` |
 | `ConfigDEB.sh` | `run-tests-deb.sh` | `real-deb.sh` |
 | `ConfigSUSE.sh` | `run-tests-suse.sh` | `real-suse.sh` |
+| `ConfigBSD.sh` | `run-tests-bsd.sh` | `real-bsd.sh` |
 | `conteneurs/` | – | `conteneurs.sh` |
 
 ## ConfigLinux.sh (lanceur)
 
 - `run-tests-linux.sh` rejoue les attaques contre lesquelles le lanceur se défend : script modifié, page d'erreur, fichier trop gros ou coupé, environnement piégé, `os-release` hostile, mot de passe visible. Il a une partie sans root et une partie en root (`--root`), avec un faux script enfant inoffensif.
-- `real-linux.sh` : téléchargement réel depuis GitHub dans un conteneur, y compris sur un réseau isolé derrière un proxy avec identifiant (`proxy_essai.py`).
+- `real-linux.sh` : téléchargement réel depuis GitHub dans un conteneur, y compris sur un réseau isolé derrière un proxy avec identifiant (`proxy_essai.py`, qui sert aussi aux BSD).
 
 En root, le lanceur ignore les variables de test (`OS_RELEASE`, `PATH`, `TMPDIR`).
 
@@ -96,7 +97,7 @@ docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/r
 ## ConfigDEB.sh (Debian, Ubuntu)
 
 - `run-tests-deb.sh` : banc simulé, même principe (fausses commandes dans `stubs-deb/`). Variables propres : `TODAY` (date simulée, pour les fins de support), `GONE` (morceaux d'URL à déclarer introuvables), `PRO=on` (machine rattachée à Ubuntu Pro), `APT_PROXY` (proxy déjà enregistré), `INSTALLED`, `AUTOUPD`, `VIRT`, `CONTAINER`.
-- `../outils/commun.sh --verifier` : copies du code commun à jour dans les quatre scripts.
+- `../outils/commun.sh --verifier` : copies du code commun à jour dans les quatre scripts Linux.
 - `real-deb.sh` : simulation, installation réelle puis relance dans un conteneur jetable :
 
 ```bash
@@ -111,6 +112,11 @@ docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out debian:13 bash /src/tests/rea
 ```bash
 docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out registry.opensuse.org/opensuse/leap:16.1 bash /src/tests/real-suse.sh "Leap 16.1" /out
 ```
+
+## ConfigBSD.sh (FreeBSD, OpenBSD, NetBSD)
+
+- `run-tests-bsd.sh` : banc simulé, dans dash et busybox ash, et dans mksh ou oksh pour OpenBSD. Une seule fausse commande (`stubs-bsd/commande`) joue tous les outils. Réglages : `FAKE_OS`, `FAKE_REL`, `FAKE_ARCH`, `FAKE_VM`, `FAKE_NET` (`direct`, `proxy`, `non`), `FAKE_PKGBASE`, `FAKE_JAIL`, `FAKE_ZFS`, `FAKE_SSH`, et `MARKS` (racine des fichiers témoins).
+- `real-bsd.sh avant|proxy|apres` : **installation réelle**, dans une machine virtuelle jetable seulement. Lancé par `real-bsd.yml`, qui pilote la machine par SSH : si le pare-feu coupait la session, l'essai échouerait. Aucun avertissement n'est admis.
 
 ## Modèles de conteneurs
 

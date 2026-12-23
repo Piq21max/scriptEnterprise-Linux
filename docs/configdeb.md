@@ -24,7 +24,13 @@ Dates relevées en décembre 2026 (debian.org, Freexian, ubuntu.com). Le script 
 | Ubuntu 16.04 LTS | terminé | 05/2031 (Legacy) |
 | Ubuntu 14.04 LTS | terminé | 05/2029 (Legacy) |
 
-Les dérivés qui annoncent leur base (Linux Mint, LMDE, Pop!_OS…) sont acceptés mais non testés. Debian testing / unstable, Kali et les versions sans support sont refusées.
+Les dérivés qui annoncent leur base (Linux Mint, LMDE, Pop!_OS…) sont acceptés mais non testés. Sur **Raspberry Pi OS, Armbian, DietPi et MX Linux**, les dépôts et le noyau de la distribution sont conservés.
+
+**Refusés**, avec un message explicite :
+
+- Debian testing / unstable et versions sans support ;
+- systèmes administrés par leur interface : TrueNAS, OpenMediaVault, Zentyal, Univention, VyOS ;
+- dérivés trop différents : Kali, Parrot, Devuan, Raspberry Pi OS 32 bits, Cumulus Linux, Garden Linux, Ubuntu Core.
 
 ## Support étendu
 

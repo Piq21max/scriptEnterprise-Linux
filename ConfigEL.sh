@@ -10,7 +10,9 @@
 #      Linux, Oracle Linux, Scientific Linux, Amazon Linux 2 et 2023, et tout dérivé
 #      déclarant ID_LIKE=rhel, centos ou fedora dans /etc/os-release
 #  Refusés (message explicite) : systèmes immuables (Silverblue, CoreOS, bootc),
-#    Fedora < 22, EL6 et antérieurs, XCP-ng / XenServer, distributions non Red Hat
+#    Fedora < 22, EL6 et antérieurs, hyperviseurs (XCP-ng, XenServer, Virtuozzo, Qubes),
+#    systèmes qui se disent proches de Red Hat mais ont leurs propres dépôts (Azure Linux,
+#    Anolis, TencentOS...) ou leur propre interface d'administration (NethServer, ClearOS)
 #  Fin de vie : les dépôts disparus des miroirs sont redirigés vers les archives
 #    (CentOS 7, CentOS Linux 8, Stream 8 -> vault.centos.org ; Scientific Linux 7
 #    -> répertoire « obsolete » ; EPEL 7 -> archives.fedoraproject.org).
@@ -523,7 +525,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # si aucun proxy n'est donné. Les identifiants passent par l'entrée de curl, pas par ps.
 # Délai : 8 s, modifiable par la variable d'environnement NET_TIMEOUT.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -895,11 +897,14 @@ detect_system() {
   PRETTY_NAME=$(osr_get PRETTY_NAME); VERSION_ID=$(osr_get VERSION_ID)
   SUPPORT_END=$(osr_get SUPPORT_END); VARIANT_ID=$(osr_get VARIANT_ID)
   OS_ID=${ID:-inconnu}; OS_NAME=${PRETTY_NAME:-${NAME:-$OS_ID}}
+  OS_ID=${OS_ID,,}                          # « XCP-ng », « openEuler » : casse variable selon les versions
   ARCH=$(uname -m)
   # Systèmes immuables : les paquets s'y ajoutent par rpm-ostree / bootc, pas par dnf.
   [[ -e $OSTREE_FLAG ]] && die "$OS_NAME est un système immuable (rpm-ostree / bootc : Silverblue, Kinoite, CoreOS, RHEL en mode image...) : non pris en charge."
-  local el_m fc_m like=" ${ID_LIKE:-} " today
+  local el_m fc_m like=" ${ID_LIKE:-} " today platform
   el_m=$(rpm -E '%{?rhel}' 2>/dev/null); fc_m=$(rpm -E '%{?fedora}' 2>/dev/null)
+  platform=$(osr_get PLATFORM_ID)           # platform:el9, platform:f45...
+  [[ -z $el_m$fc_m && $platform =~ ^platform:f([0-9]+)$ ]] && fc_m=${BASH_REMATCH[1]}
 
   case $OS_ID in
     amzn)
@@ -908,8 +913,15 @@ detect_system() {
         2023) FAMILY=al2023; el_m=9 ;;      # dnf 4 et génération d'EL9, mais dépôts propres à AWS
         *)    die "Amazon Linux ${VERSION_ID:-?} : version non prise en charge (2 et 2023 seulement)." ;;
       esac ;;
-    xenenterprise|xcp-ng|xenserver)   # dom0 d'hyperviseur, déclaré « centos rhel fedora »
+    # Systèmes qui déclarent ID_LIKE=rhel ou fedora, ou définissent %rhel / %fedora, sans en
+    # avoir les dépôts : refusés avant toute lecture de ces indices, qui les feraient accepter.
+    xenenterprise|xcp-ng|xenserver|virtuozzo|qubes)
       die "$OS_NAME est un hyperviseur : y ajouter des paquets peut l'empêcher de démarrer. Non pris en charge." ;;
+    azurelinux|mariner|photon|anolis|alinux|opencloudos|tencentos|openeuler)
+      die "$OS_NAME a ses propres dépôts : ceux de Fedora, d'EPEL et des éditeurs n'y sont pas compatibles. Non pris en charge." ;;
+    nethserver|koozali|clearos)
+      die "$OS_NAME s'administre par sa propre interface, qui écraserait ces réglages. Non pris en charge." ;;
+    mageia|openmandriva) die "$OS_NAME n'est dérivée ni de Fedora ni de RHEL. Non prise en charge." ;;
     fedora) FAMILY=fedora ;;
     rhel|ol|centos) FAMILY=$OS_ID ;;
     *)  # dérivés : les macros rpm priment sur ID_LIKE
@@ -935,6 +947,10 @@ detect_system() {
     [[ $EL =~ ^[0-9]+$ ]] || EL=${VERSION_ID%%.*}
     [[ $EL =~ ^[0-9]+$ ]] || die "Version Enterprise Linux introuvable dans $OS_RELEASE."
     (( EL >= 7 )) || die "EL$EL non pris en charge (minimum : EL7)."
+    # Un vrai clone d'EL8 ou plus annonce la même plateforme que RHEL (platform:el9)
+    if [[ $FAMILY == clone && -n $platform && $platform != "platform:el$EL" ]]; then
+      die "$OS_NAME annonce « $platform », pas « platform:el$EL » : ses paquets diffèrent d'Enterprise Linux $EL. Non pris en charge."
+    fi
     (( EL > 10 )) && note "EL$EL est plus récent que les versions testées (7 à 10) : traitement d'EL10 appliqué."
     REL="EL$EL"; [[ $FAMILY == al2023 ]] && REL="Amazon Linux 2023"
   fi
@@ -966,6 +982,12 @@ detect_system() {
     note "Amazon Linux 2 n'est plus maintenue depuis le 30/06/2026 : migrer vers Amazon Linux 2023 (nouvelle instance)."
   fi
   (( EL == 7 )) && note "EL7 : EPEL, Remi et RPM Fusion sont archivés, plus aucune mise à jour. Prévoir la migration (Leapp / ELevate)."
+
+  case $OS_ID in
+    cloudlinux) note "CloudLinux : noyau laissé à la distribution (CageFS, LVE). Avec un panneau d'hébergement (cPanel, Plesk), préférer --no-remi." ;;
+    eurolinux)  note "EuroLinux n'est plus maintenue depuis le 03/11/2024 : migrer vers AlmaLinux ou Rocky Linux." ;;
+  esac
+  [[ $NAME == *Kitten* ]] && note "AlmaLinux Kitten est une préversion : ne pas l'utiliser en production."
 
   DETECTED_PROFILE=server
   [[ $(systemctl get-default 2>/dev/null) == graphical.target ]] && DETECTED_PROFILE=desktop
@@ -1380,6 +1402,10 @@ apply_defaults() {
   fi
   if is_unset REBOOT; then if (( INTERACTIVE )); then REBOOT=ask; else REBOOT=no; fi; fi
   [[ $FAMILY == al2023 ]] && al2023_defaults
+  if [[ $OS_ID == cloudlinux ]]; then        # son noyau porte l'isolation des clients
+    [[ -n $KERNEL_FLAVOR ]] && note "Noyau $KERNEL_FLAVOR refusé : CloudLinux fournit le sien."
+    KERNEL_FLAVOR=""
+  fi
   return 0
 }
 # al2023_defaults : Amazon Linux 2023 n'a ni EPEL, ni Remi, ni RPM Fusion, ni modules.
@@ -1539,7 +1565,8 @@ app_ok() {
     nvidia)      (( recent && desk )) && has_gpu 0x10de ;;
     docker)      [[ $FAMILY != amzn ]] && (( recent && x64arm )) ;;
     hashicorp)   (( x64arm )) && { (( recent )) || [[ $FAMILY == amzn ]]; } ;;   # plus publié pour EL7
-    elrepo)      [[ $FAMILY == rhel || $FAMILY == centos || $FAMILY == clone || $FAMILY == ol ]] && (( EL >= 8 )) ;;
+    elrepo)      [[ $OS_ID != cloudlinux ]] || return 1
+                 [[ $FAMILY == rhel || $FAMILY == centos || $FAMILY == clone || $FAMILY == ol ]] && (( EL >= 8 )) ;;
     gh|admin|fail2ban) return 0 ;;
     *) return 1 ;;
   esac

@@ -15,6 +15,7 @@ Chaque fichier consigne une décision structurante : son contexte, les options e
 | [009](ADR-009-suse-code-commun.md) | SUSE : un troisième script, et une source unique pour le code commun | Accepté |
 | [010](ADR-010-perimetre-des-systemes.md) | Périmètre : hyperviseurs, systèmes cloud et conteneurs | Accepté |
 | [011](ADR-011-lanceur.md) | Un lanceur unique, vérifié par empreinte | Accepté |
+| [012](ADR-012-bsd.md) | Un script séparé pour les BSD, en « sh » | Accepté |
 
 Vue d'ensemble et évaluation : [architecture.md](../architecture.md).
 
