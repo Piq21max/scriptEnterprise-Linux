@@ -296,9 +296,11 @@ svc_enable() {
 set_rc() { sysrc -c "$1" >/dev/null 2>&1 || run sysrc "$1"; }      # FreeBSD : rc.conf, si besoin seulement
 
 # =========================== 5. RÉSEAU ET PROXY ==============================
-# Les outils de base lisent tous la variable http_proxy, en minuscules. L'identifiant va dans
-# l'adresse sur OpenBSD et NetBSD ; sur FreeBSD, dans HTTP_PROXY_AUTH, car freebsd-update
-# (phttpget) prend l'identifiant d'une adresse pour le nom du proxy.
+# Où chaque outil de base lit le proxy et son identifiant :
+#   ftp (OpenBSD, NetBSD), syspatch, pkg_add d'OpenBSD : http_proxy, identifiant dans l'adresse
+#   libfetch (pkg, fetch, pkgin) et freebsd-update : HTTP_PROXY, sinon http_proxy, et
+#   l'identifiant à part dans HTTP_PROXY_AUTH ; dans l'adresse, freebsd-update le prendrait
+#   pour le nom du proxy et NetBSD ne décoderait pas les %XX.
 norm_proxy() { local p; p=${1#http://}; printf 'http://%s' "${p%/}"; }
 hide_cred() { case $1 in *@*) printf '***@%s' "${1##*@}" ;; *) printf '%s' "$1" ;; esac; }
 # pct TEXTE : chaque octet en %XX ; aucun caractère spécial ne peut alors gêner.
@@ -318,8 +320,8 @@ export_proxy() {
   [ -n "$1" ] || return 0
   http_proxy=$1
   if proxy_cred; then
-    if [ "$OS" = FreeBSD ]; then HTTP_PROXY_AUTH="basic:*:$PROXY_USER:$PROXY_PASS"; export HTTP_PROXY_AUTH
-    else http_proxy="http://$(pct "$PROXY_USER"):$(pct "$PROXY_PASS")@${1#http://}"; fi
+    if [ "$OS" != OpenBSD ]; then HTTP_PROXY=$1; HTTP_PROXY_AUTH="basic:*:$PROXY_USER:$PROXY_PASS"; export HTTP_PROXY HTTP_PROXY_AUTH; fi
+    if [ "$OS" != FreeBSD ]; then http_proxy="http://$(pct "$PROXY_USER"):$(pct "$PROXY_PASS")@${1#http://}"; fi
   fi
   https_proxy=$http_proxy; no_proxy=$DEFAULT_NO_PROXY
   is_unset NO_PROXY_LIST || no_proxy=$NO_PROXY_LIST

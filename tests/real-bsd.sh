@@ -31,6 +31,13 @@ pare_feu() {      # règles chargées et filtre actif
 service_actif() {
   case $OS in OpenBSD) rcctl check "$1" ;; *) service "$1" status ;; esac >/dev/null 2>&1; t "service $1 actif" $?
 }
+# net MOTDEPASSE ADRESSE : test du proxy fait par l'assistant (net_test), seul : toutes les
+# fonctions du script, sans sa dernière ligne qui lance main.
+net() {
+  # shellcheck disable=SC2016  # texte du petit script, à ne pas développer ici
+  { sed '$d' ConfigBSD.sh; echo 'init_state; OS=$(uname -s); PROXY_USER=essai; net_test "$1"'; } > "$OUT/net.sh"
+  PROXY_PASS=$1 /bin/sh "$OUT/net.sh" "http://$2"
+}
 fin() { echo; if [ "$N" = 0 ]; then echo "Résultat : réussi."; exit 0; fi; echo "Résultat : $N échec(s)."; exit 1; }
 
 echo "== $(uname -srm), étape « $STAGE »"
@@ -61,6 +68,8 @@ case $STAGE in
     fi
     f=$(ls -d /var/run/configbsd* 2>/dev/null); [ -z "$f" ] && r=0 || r=1; t "aucun dossier de travail oublié $f" "$r" ;;
   proxy)
+    net "$PROXY_PASS" "$1"; t "test du proxy : identifiant juste accepté" $?
+    ! net faux "$1"; t "test du proxy : identifiant faux refusé" $?
     rm -rf /var/db/freebsd-update/*                 # oblige freebsd-update à tout redemander
     passe proxy --yes --upgrade full --no-apps --packages cowsay -p "$1" --proxy-user essai
     cat "$OUT/proxy.log"

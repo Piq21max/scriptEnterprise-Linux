@@ -162,8 +162,9 @@ for s in "FreeBSD 15.2-RELEASE" "OpenBSD 8.0" "NetBSD 11.1"; do
   else ok "$n : secret absent de la sortie et des arguments"; fi
   expect "$n" "rien n'est rendu permanent"
 done
-# Identifiant : à part sur FreeBSD (freebsd-update découpe mal une adresse avec identifiant)
-for s in "FreeBSD 15.2-RELEASE|http://p.exemple.local:3128 basic:*:jdoe:a:b@c/%" "NetBSD 11.1|http://%6a%64%6f%65:%61%3a%62%40%63%2f%25@p.exemple.local:3128 "; do
+# Identifiant : à part (HTTP_PROXY_AUTH) pour libfetch et freebsd-update, dans l'adresse pour ftp
+P=p.exemple.local:3128 C=%6a%64%6f%65:%61%3a%62%40%63%2f%25
+for s in "FreeBSD 15.2-RELEASE|http://$P http://$P basic:*:jdoe:a:b@c/%" "NetBSD 11.1|http://$C@$P http://$P basic:*:jdoe:a:b@c/%" "OpenBSD 8.0|http://$C@$P  "; do
   n="identifiant-${s%% *}"; v=${s%%|*}
   # shellcheck disable=SC2086
   run "$n" 0 $v FAKE_NET=proxy http_proxy=http://p.exemple.local:3128 PROXY_USER=jdoe PROXY_PASS='a:b@c/%' -- --no-apps
