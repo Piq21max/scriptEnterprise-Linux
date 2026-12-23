@@ -1,6 +1,6 @@
 # ConfigSUSE.sh – SUSE Linux Enterprise et openSUSE
 
-Pendant de `ConfigEL.sh` et de `ConfigDEB.sh` pour les systèmes SUSE : même assistant en 7 étapes, même mode sans question (`--yes`), même simulation (`-n`), mêmes codes retour.
+Pendant de `ConfigEL.sh` et de `ConfigDEB.sh` pour les systèmes SUSE : même assistant en 7 étapes, même mode sans question (`--yes`), même simulation (`-n`), mêmes codes retour. Il est lancé par [`ConfigLinux.sh`](lanceur.md) (voir le [démarrage rapide](../README.md#démarrage-rapide)) et s'utilise aussi seul : `sudo bash ConfigSUSE.sh`.
 
 ## Versions prises en charge
 

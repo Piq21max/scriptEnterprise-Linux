@@ -4,6 +4,7 @@
 
 | Version | Maintenue |
 |---|---|
+| 2026.12.1 (`ConfigLinux.sh` à la racine) | oui |
 | 8.8 (`ConfigEL.sh` à la racine) | oui |
 | 1.1 (`ConfigDEB.sh` à la racine) | oui |
 | 1.0 (`ConfigSUSE.sh` à la racine) | oui |
@@ -24,11 +25,17 @@ Il s'agit d'un projet personnel : chaque signalement est examiné dans les meill
 
 ## Périmètre
 
-Concerné : les scripts `ConfigEL.sh`, `ConfigDEB.sh` et `ConfigSUSE.sh` (ce qu'ils exécutent en root, les fichiers qu'ils écrivent, la façon dont ils traitent le proxy et ses identifiants).
+Concerné : les scripts `ConfigLinux.sh`, `ConfigEL.sh`, `ConfigDEB.sh` et `ConfigSUSE.sh` (ce qu'ils exécutent en root, les fichiers qu'ils écrivent, la façon dont ils traitent le proxy et ses identifiants).
 
 Non concerné : les logiciels et dépôts tiers qu'il installe ou configure (EPEL, Remi, RPM Fusion, Microsoft, Google, Docker…). Signalez leurs failles à leurs éditeurs.
 
-## Précautions prises par le script
+## Le lanceur
+
+`ConfigLinux.sh` n'exécute un script que si son empreinte SHA-256 est celle qu'il contient. Il travaille sur une copie privée, avec un environnement remis à zéro. Menaces couvertes et raisons : [ADR-011](docs/adr/ADR-011-lanceur.md).
+
+**Limite :** ces empreintes sont dans le même dépôt que les scripts. Elles ne protègent pas d'une prise de contrôle du compte GitHub. Pour un parc de machines : relire une version, contrôler son attestation (`gh attestation verify`), garder les fichiers et leurs empreintes sur un serveur interne, et ne déployer que ceux-là.
+
+## Précautions prises par les scripts
 
 - Il s'exécute en root : à lancer d'abord en simulation (`-n`), puis sur une machine virtuelle.
 - Les dépôts ajoutés sont signés (clé GPG importée depuis le site de l'éditeur, en HTTPS) et la vérification des signatures reste active.

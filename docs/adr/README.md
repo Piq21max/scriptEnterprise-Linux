@@ -14,6 +14,7 @@ Chaque fichier consigne une décision structurante : son contexte, les options e
 | [008](ADR-008-systemes-deb.md) | Debian et Ubuntu : un second script dans le même dépôt | Accepté |
 | [009](ADR-009-suse-code-commun.md) | SUSE : un troisième script, et une source unique pour le code commun | Accepté |
 | [010](ADR-010-perimetre-des-systemes.md) | Périmètre : hyperviseurs, systèmes cloud et conteneurs | Accepté |
+| [011](ADR-011-lanceur.md) | Un lanceur unique, vérifié par empreinte | Accepté |
 
 Vue d'ensemble et évaluation : [architecture.md](../architecture.md).
 

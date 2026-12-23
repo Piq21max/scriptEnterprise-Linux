@@ -1,6 +1,6 @@
 # ADR-009 : SUSE – un troisième script et une source unique pour le code commun
 
-**Statut :** Accepté
+**Statut :** Accepté (complété par l'[ADR-011](ADR-011-lanceur.md) : le lanceur partage la même source de fonctions)
 **Date :** 22/12/2026
 **Décideurs :** Maxime Piquet (mainteneur)
 

@@ -2,12 +2,7 @@
 
 Pendant de `ConfigEL.sh` pour les systèmes à paquets deb : assistant interactif en 7 étapes, mode sans question (`--yes`), simulation (`-n`), journal et codes retour identiques.
 
-```bash
-curl -O https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/main/ConfigDEB.sh
-chmod +x ConfigDEB.sh
-./ConfigDEB.sh -n            # simulation : rien n'est modifié (possible sans root)
-sudo ./ConfigDEB.sh          # assistant, puis exécution
-```
+Il est lancé par [`ConfigLinux.sh`](lanceur.md) (voir le [démarrage rapide](../README.md#démarrage-rapide)) et s'utilise aussi seul : `sudo bash ConfigDEB.sh`.
 
 ## Versions prises en charge
 

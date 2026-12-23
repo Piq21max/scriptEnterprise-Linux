@@ -1,10 +1,46 @@
-# Architecture de ConfigEL.sh
+# Architecture
 
-> `ConfigDEB.sh` et `ConfigSUSE.sh` suivent la même architecture : voir [configdeb.md](configdeb.md), [configsuse.md](configsuse.md), [ADR-008](adr/ADR-008-systemes-deb.md) et [ADR-009](adr/ADR-009-suse-code-commun.md). Les fonctions communes viennent de `commun/fonctions.sh`.
+Un lanceur choisit, vérifie et exécute l'un de trois scripts autonomes. Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
 
-Ce document décrit comment le script est construit, ce qu'il garantit et où il est fragile. Les choix structurants sont justifiés dans les [décisions d'architecture (ADR)](adr/README.md).
+```mermaid
+flowchart TD
+    A[ConfigLinux.sh] --> B[environnement nettoyé]
+    B --> C[système reconnu<br/>os-release lu, jamais exécuté]
+    C --> D[réseau : accès direct ou proxy]
+    D --> E{script à côté ?}
+    E -- oui --> F[copie privée]
+    E -- non --> G[téléchargement HTTPS] --> F
+    F --> H{empreinte SHA-256<br/>conforme ?}
+    H -- non --> X[refus, code 3]
+    H -- oui --> I[ConfigEL, ConfigDEB ou ConfigSUSE<br/>options et proxy transmis]
+```
 
-## Vue d'ensemble
+| Élément | Rôle |
+|---|---|
+| `ConfigLinux.sh` | point d'entrée ; ne modifie rien ([ADR-011](adr/ADR-011-lanceur.md)) |
+| `ConfigEL.sh`, `ConfigDEB.sh`, `ConfigSUSE.sh` | font le travail, chacun pour sa famille ([ADR-008](adr/ADR-008-systemes-deb.md), [ADR-009](adr/ADR-009-suse-code-commun.md)) |
+| `commun/fonctions.sh` | source unique des fonctions partagées, recopiées par `outils/commun.sh` |
+| `outils/empreintes.sh` | inscrit versions et empreintes dans le lanceur et le README |
+| `conteneurs/` | modèles de Dockerfile ([ADR-010](adr/ADR-010-perimetre-des-systemes.md)) |
+
+## Différences entre les scripts
+
+| Sujet | ConfigEL.sh | ConfigDEB.sh | ConfigSUSE.sh |
+|---|---|---|---|
+| Paquets | yum, dnf 4, dnf5 | apt | zypper |
+| Dépôts de la distribution | CRB, extras, EPEL | `contrib` / `non-free`, `universe` / `multiverse`, backports | Package Hub et modules (SLE) |
+| Dépôts tiers | Remi, RPM Fusion, Microsoft, éditeurs | Surý, NodeSource, PGDG, Microsoft, éditeurs ; une clé par dépôt | Packman, Microsoft, éditeurs |
+| Système ancien | archives CentOS, EPEL 7, Scientific Linux | `archive.debian.org`, ELTS, Ubuntu Pro | LTSS |
+| Mises à jour automatiques | dnf-automatic, yum-cron | unattended-upgrades | minuteur systemd |
+| Pare-feu | firewalld | ufw (`--firewall enable` l'active, SSH autorisé d'abord) | firewalld (`--firewall enable` l'active) |
+| Contrôle d'accès | SELinux, jamais assoupli | AppArmor, jamais assoupli | SELinux (16) ou AppArmor (15), jamais assouplis |
+| Version suivante | Fedora (`--fedora-upgrade`) | non proposé | non proposé |
+
+La suite prend `ConfigEL.sh` pour exemple ; les deux autres scripts sont construits de la même façon.
+
+## ConfigEL.sh en détail
+
+Cette partie décrit comment le script est construit, ce qu'il garantit et où il est fragile.
 
 `ConfigEL.sh` est un script bash unique, sans dépendance, qui amène une installation fraîche d'une distribution de la famille Red Hat (Fedora, RHEL et ses dérivés, EL7 à EL10) à un état « prêt à l'emploi » : dépôts, mises à jour, applications, services, pare-feu, outils d'intégration de l'hyperviseur.
 
@@ -60,7 +96,9 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 3. Le mot de passe du proxy n'est jamais écrit sur disque ni passé à `dnf` ; il est masqué dans le journal, comme les identifiants d'un proxy déjà enregistré.
 4. Une étape qui ne s'applique pas ne fait rien et le dit ; elle n'arrête jamais le script.
 5. Le code retour résume l'exécution : 0 (OK), 1 (refus ou erreur bloquante), 2 (terminé avec avertissements), 130 (interruption).
-6. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
+6. Tout le code est dans des fonctions, appelées par une dernière ligne indivisible : un fichier coupé n'exécute rien.
+7. `umask 022` est imposé, et le mot de passe du proxy n'est pas transmis aux programmes lancés.
+8. Un dépôt injoignable ne bloque jamais la suite : ignoré pendant l'exécution, et désactivé s'il a été ajouté par le script ([ADR-002](adr/ADR-002-modele-execution.md)).
 
 ## Évaluation (relecture de décembre 2026, versions 8.5 à 8.8)
 

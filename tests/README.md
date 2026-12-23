@@ -1,4 +1,21 @@
-# Banc de test de ConfigEL.sh
+# Tests
+
+| Script | Banc simulé | Essai sur vrai système |
+|---|---|---|
+| `ConfigLinux.sh` | `run-tests-linux.sh` | `real-linux.sh` |
+| `ConfigEL.sh` | `run-tests.sh` | `real-system.sh` |
+| `ConfigDEB.sh` | `run-tests-deb.sh` | `real-deb.sh` |
+| `ConfigSUSE.sh` | `run-tests-suse.sh` | `real-suse.sh` |
+| `conteneurs/` | – | `conteneurs.sh` |
+
+## ConfigLinux.sh (lanceur)
+
+- `run-tests-linux.sh` rejoue les attaques contre lesquelles le lanceur se défend : script modifié, page d'erreur, fichier trop gros ou coupé, environnement piégé, `os-release` hostile, mot de passe visible. Il a une partie sans root et une partie en root (`--root`), avec un faux script enfant inoffensif.
+- `real-linux.sh` : téléchargement réel depuis GitHub dans un conteneur, y compris sur un réseau isolé derrière un proxy avec identifiant (`proxy_essai.py`).
+
+En root, le lanceur ignore les variables de test (`OS_RELEASE`, `PATH`, `TMPDIR`).
+
+## ConfigEL.sh
 
 `run-tests.sh` lance `ConfigEL.sh` en **simulation** (`-n`) en lui faisant croire qu'il tourne sur chaque distribution prise en charge. Aucune commande réelle de gestion de paquets n'est exécutée et aucun fichier système n'est modifié.
 
@@ -79,7 +96,7 @@ docker run --rm -v "$PWD:/src:ro" -v /tmp/out:/out almalinux:9 bash /src/tests/r
 ## ConfigDEB.sh (Debian, Ubuntu)
 
 - `run-tests-deb.sh` : banc simulé, même principe (fausses commandes dans `stubs-deb/`). Variables propres : `TODAY` (date simulée, pour les fins de support), `GONE` (morceaux d'URL à déclarer introuvables), `PRO=on` (machine rattachée à Ubuntu Pro), `APT_PROXY` (proxy déjà enregistré), `INSTALLED`, `AUTOUPD`, `VIRT`, `CONTAINER`.
-- `../outils/commun.sh --verifier` : copies du code commun à jour dans les trois scripts.
+- `../outils/commun.sh --verifier` : copies du code commun à jour dans les quatre scripts.
 - `real-deb.sh` : simulation, installation réelle puis relance dans un conteneur jetable :
 
 ```bash

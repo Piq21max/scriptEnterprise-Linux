@@ -92,12 +92,16 @@ sed 's/^readonly SUM_ConfigDEB=.*/readonly SUM_ConfigDEB=""/' "$L" > "$WORK/vide
 t "empreinte de référence absente : refus" 3 'absente ou mal formée' -- "${deb[@]}" bash "$WORK/vide/Sans.sh" --check --offline
 t "lecture depuis un tube refusée" 3 'curl \| bash' -- bash -c "cat '$L' | bash"
 t "lecture par substitution refusée" 3 'curl \| bash' -- bash -c "bash <(cat '$L') --check"
-bad=0; n=$(stat -c %s "$L")                 # coupures : partout, puis octet par octet à la fin
-for c in $(seq 500 1499 "$n") $(seq $((n - 110)) $((n - 78))); do
+bad=0 n=$(LC_ALL=C sed 's/^\({ main .* }\) .*/\1/' "$L" | wc -c); n=$((n - 1))   # fin de la dernière commande
+for c in $(seq 500 1499 "$n") $(seq $((n - 40)) $((n - 1))); do                 # partout, puis octet par octet
   head -c "$c" "$L" > "$D/Coupe.sh"
-  "${deb[@]}" bash "$D/Coupe.sh" -n --yes --offline --sha256 "$H" 2>&1 </dev/null | grep -q '^ENFANT\|ConfigLinux 20.*=====' && bad=$c
+  out=$("${deb[@]}" bash "$D/Coupe.sh" -n --yes --offline --sha256 "$H" 2>&1 </dev/null)
+  [[ $out == *ENFANT* || $out == *"= ConfigLinux 20"* ]] && bad=$c
 done
 if (( ! bad )); then ok "lanceur tronqué : rien n'est lancé"; else ko "lanceur tronqué à $bad octets sur $n : quelque chose a été lancé"; fi
+head -c "$n" "$L" > "$D/Coupe.sh"               # témoin : l'essai voit bien un lancement
+out=$("${deb[@]}" bash "$D/Coupe.sh" -n --yes --offline --sha256 "$H" 2>&1 </dev/null)
+if [[ $out == *ENFANT* ]]; then ok "témoin : lanceur entier lancé"; else ko "témoin de l'essai de coupure"; fi
 t "sans root et sans -n : refus" 1 'root' -- "${deb[@]}" "$D/ConfigLinux.sh" --yes
 
 echo "== Transmission au script lancé"
