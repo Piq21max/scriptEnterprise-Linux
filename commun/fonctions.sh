@@ -31,14 +31,14 @@ run() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || warn "Échec (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 
 try() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || info "Non abouti (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 
 write_file() {
@@ -118,7 +118,10 @@ urlencode() {
   printf '%s' "$out"
 }
 
-cfg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+cfg_escape() {          # valeur entre guillemets pour « curl -K » ; un retour à la ligne y ajouterait une option
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; printf '%s' "${s//$'\r'/\\r}"
+}
 
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 

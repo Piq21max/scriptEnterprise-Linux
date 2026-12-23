@@ -48,7 +48,10 @@
 #    - Les fonctions communes aux trois scripts viennent de commun/fonctions.sh et y
 #      sont recopiées par outils/commun.sh : les modifier là-bas, pas ici.
 # =============================================================================
+# shellcheck disable=SC2329  # fonctions appelées par leur nom : app_<clé>, valid_<type>, trap
 set -o pipefail   # échec d'un tube = échec de la commande
+umask 022         # droits prévisibles, même si root a un umask restrictif (clés et dépôts lisibles par apt, dnf)
+PATH=$PATH:/usr/sbin:/sbin   # « su » sans tiret les oublie sur Debian
 
 readonly SCRIPT_VERSION="1.0"
 
@@ -68,6 +71,7 @@ readonly U="__unset__"
 PROXY_URL=${PROXY_URL-$U}      # variables d'environnement acceptées : PROXY_URL,
 PROXY_USER=${PROXY_USER-$U}    # PROXY_USER et PROXY_PASS (mot de passe : jamais
 PROXY_PASS=${PROXY_PASS-}      # en option, il serait visible dans ps)
+export -n PROXY_PASS           # secret non transmis aux programmes lancés
 NO_PROXY_LIST=$U
 PERSIST_PROXY=$U
 PAC_URL=$U
@@ -151,13 +155,13 @@ run() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || warn "Échec (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 try() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || info "Non abouti (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 # write_file CHEMIN CONTENU [DROITS] : respecte la simulation, garde l'original.
 write_file() {
@@ -201,7 +205,7 @@ zyp() {
     100|101|103|106) return 0 ;;
     107) note "Un script de fin d'installation a échoué (détail dans le journal), paquets installés."; return 0 ;;
   esac
-  return $rc
+  return "$rc"
 }
 # pm_available NOM : paquet (ou « pattern:NOM ») proposé par un dépôt actif ?
 pm_available() {
@@ -227,7 +231,7 @@ pkg_install() {
     fi
   fi
   if (( ${#missing[@]} )); then info "Indisponibles pour $REL (ignorés) : ${missing[*]}"; rc=1; fi
-  return $rc
+  return "$rc"
 }
 # url_ok URL : vrai si l'URL répond.
 url_ok() { local c; c=$(http_code "$1" "$PROXY_URL"); [[ $c == [23]* ]]; }
@@ -347,7 +351,10 @@ urlencode() {
   done
   printf '%s' "$out"
 }
-cfg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+cfg_escape() {          # valeur entre guillemets pour « curl -K » ; un retour à la ligne y ajouterait une option
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; printf '%s' "${s//$'\r'/\\r}"
+}
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # http_code URL [PROXY] : code HTTP obtenu (000 si injoignable) ; identifiants par
@@ -1531,41 +1538,47 @@ on_interrupt() {
 }
 
 # ========================= 15. PROGRAMME PRINCIPAL ===========================
-parse_args "$@"
-if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
-  (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
-  LOG_DIR="${TMPDIR:-/tmp}/configsuse-$EUID"; LOCK_FILE="${TMPDIR:-/tmp}/configsuse-$EUID.lock"
-  info "Simulation sans les droits root : journal dans $LOG_DIR."
-fi
-trap on_interrupt INT TERM
-trap cleanup EXIT
-detect_system
-exec 9>"$LOCK_FILE"
-if command -v flock >/dev/null 2>&1; then
-  flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
-fi
-if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
+# Tout est dans une fonction, appelée à la dernière ligne : un fichier tronqué ou modifié
+# pendant l'exécution ne peut pas être exécuté à moitié.
+main() {
+  parse_args "$@"
+  if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
+    (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
+    LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/configsuse-XXXXXXXX") || die "Dossier temporaire impossible à créer."
+    LOCK_FILE="$LOG_DIR/verrou"             # dossier privé : un nom prévisible dans /tmp pourrait être piégé
+    info "Simulation sans les droits root : journal dans $LOG_DIR."
+  fi
+  trap on_interrupt INT TERM
+  trap cleanup EXIT
+  detect_system
+  exec 9>"$LOCK_FILE"
+  if command -v flock >/dev/null 2>&1; then
+    flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
+  fi
+  if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
 
-if (( INTERACTIVE )); then wizard; else apply_defaults; fi
-start_log
-STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
-(( DRY_RUN )) || AUDIT_START=$(stat -c %s /var/log/audit/audit.log 2>/dev/null)   # repère des refus
-(( INTERACTIVE )) || { step "Récapitulatif"; recap; }
+  if (( INTERACTIVE )); then wizard; else apply_defaults; fi
+  start_log
+  STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
+  (( DRY_RUN )) || AUDIT_START=$(stat -c %s /var/log/audit/audit.log 2>/dev/null)   # repère des refus
+  (( INTERACTIVE )) || { step "Récapitulatif"; recap; }
 
-do_proxy
-do_bootstrap
-do_modules
-do_thirdparty
-do_upgrade
-do_packages
-do_firewall
-do_guest_tools
-do_groups
-do_apps
-do_versions
-do_flatpak
-do_firmware
-do_cockpit
-do_autoupdates
-do_pac
-do_summary
+  do_proxy
+  do_bootstrap
+  do_modules
+  do_thirdparty
+  do_upgrade
+  do_packages
+  do_firewall
+  do_guest_tools
+  do_groups
+  do_apps
+  do_versions
+  do_flatpak
+  do_firmware
+  do_cockpit
+  do_autoupdates
+  do_pac
+  do_summary
+}
+main "$@"; exit $?

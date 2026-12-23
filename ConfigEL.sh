@@ -57,7 +57,10 @@
 #    - Compatible bash 4.2 (EL7) : pas de « set -u » ni de fonctionnalités récentes.
 #    - Choix d'architecture documentés dans docs/adr/ (dépôt GitHub).
 # =============================================================================
+# shellcheck disable=SC2329  # fonctions appelées par leur nom : app_<clé>, valid_<type>, trap
 set -o pipefail   # échec d'un tube = échec de la commande ; pas de « set -u » (bash 4.2 d'EL7)
+umask 022         # droits prévisibles, même si root a un umask restrictif (clés et dépôts lisibles par apt, dnf)
+PATH=$PATH:/usr/sbin:/sbin   # « su » sans tiret les oublie sur Debian
 
 readonly SCRIPT_VERSION="8.8"   # pas « VERSION » : nom réservé par /etc/os-release
 
@@ -90,6 +93,7 @@ readonly U="__unset__"
 PROXY_URL=${PROXY_URL-$U}      # variables d'environnement acceptées : PROXY_URL,
 PROXY_USER=${PROXY_USER-$U}    # PROXY_USER et PROXY_PASS (jamais le mot de passe
 PROXY_PASS=${PROXY_PASS-}      # en option de ligne de commande : visible dans ps)
+export -n PROXY_PASS           # secret non transmis aux programmes lancés
 NO_PROXY_LIST=$U
 PERSIST_PROXY=$U
 PAC_URL=$U
@@ -188,14 +192,14 @@ run() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || warn "Échec (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 # Idem pour une étape facultative : un échec est seulement signalé.
 try() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || info "Non abouti (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 # write_file CHEMIN CONTENU [DROITS] : écrit un fichier ; respecte la simulation.
 # L'original est gardé en .configel.bak lors de la première modification (une
@@ -325,7 +329,7 @@ pkg_install() {
     installed "$p" || provided "$p" || missing+=("$p")   # nom, nom-version ou capacité
   done
   if (( ${#missing[@]} )); then info "Indisponibles pour $REL (ignorés) : ${missing[*]}"; rc=1; fi
-  return $rc
+  return "$rc"
 }
 # swap_pkg ANCIEN NOUVEAU : remplace un paquet seulement si c'est utile et possible
 # (noms exacts : une capacité fournie ne suffit pas, cf. ffmpeg-free / ffmpeg).
@@ -507,7 +511,10 @@ urlencode() {
   printf '%s' "$out"
 }
 # cfg_escape TEXTE : échappe \\ et " pour un fichier de configuration curl (-K)
-cfg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+cfg_escape() {          # valeur entre guillemets pour « curl -K » ; un retour à la ligne y ajouterait une option
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; printf '%s' "${s//$'\r'/\\r}"
+}
 # norm_proxy URL : ajoute http:// si besoin et retire la barre oblique finale
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 # proxy_hostport : « hôte:port » du proxy choisi, sans schéma
@@ -2690,44 +2697,50 @@ on_interrupt() {
 # ========================= 16. PROGRAMME PRINCIPAL ===========================
 # Options -> droits -> détection -> verrou -> questions (ou valeurs par défaut)
 # -> journal -> étapes dans l'ordre ci-dessous -> bilan.
-parse_args "$@"
-if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
-  (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
-  LOG_DIR="${TMPDIR:-/tmp}/configel-$EUID"; LOCK_FILE="${TMPDIR:-/tmp}/configel-$EUID.lock"
-  info "Simulation sans les droits root : journal dans $LOG_DIR."
-fi
-trap on_interrupt INT TERM
-detect_system
-pm_init
-exec 9>"$LOCK_FILE"
-if command -v flock >/dev/null 2>&1; then   # util-linux : absent de certains conteneurs
-  flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
-fi
-if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
+# Tout est dans une fonction, appelée à la dernière ligne : un fichier tronqué ou modifié
+# pendant l'exécution ne peut pas être exécuté à moitié.
+main() {
+  parse_args "$@"
+  if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
+    (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
+    LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/configel-XXXXXXXX") || die "Dossier temporaire impossible à créer."
+    LOCK_FILE="$LOG_DIR/verrou"             # dossier privé : un nom prévisible dans /tmp pourrait être piégé
+    info "Simulation sans les droits root : journal dans $LOG_DIR."
+  fi
+  trap on_interrupt INT TERM
+  detect_system
+  pm_init
+  exec 9>"$LOCK_FILE"
+  if command -v flock >/dev/null 2>&1; then   # util-linux : absent de certains conteneurs
+    flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
+  fi
+  if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
 
-if (( INTERACTIVE )); then wizard; else apply_defaults; fi
-start_log
-STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
-(( DRY_RUN )) || AUDIT_START=$(stat -c %s /var/log/audit/audit.log 2>/dev/null)   # repère des refus SELinux
-(( INTERACTIVE )) || { step "Récapitulatif"; recap; }
+  if (( INTERACTIVE )); then wizard; else apply_defaults; fi
+  start_log
+  STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
+  (( DRY_RUN )) || AUDIT_START=$(stat -c %s /var/log/audit/audit.log 2>/dev/null)   # repère des refus SELinux
+  (( INTERACTIVE )) || { step "Récapitulatif"; recap; }
 
-do_proxy
-do_vault
-do_pm_config
-do_distro_repos
-do_epel
-do_thirdparty
-do_upgrade
-do_packages
-do_guest_tools
-do_groups
-do_multimedia_fedora
-do_apps
-do_versions
-do_flatpak
-do_firmware
-do_cockpit
-do_autoupdates
-do_pac
-do_fedora_upgrade
-do_summary
+  do_proxy
+  do_vault
+  do_pm_config
+  do_distro_repos
+  do_epel
+  do_thirdparty
+  do_upgrade
+  do_packages
+  do_guest_tools
+  do_groups
+  do_multimedia_fedora
+  do_apps
+  do_versions
+  do_flatpak
+  do_firmware
+  do_cockpit
+  do_autoupdates
+  do_pac
+  do_fedora_upgrade
+  do_summary
+}
+main "$@"; exit $?

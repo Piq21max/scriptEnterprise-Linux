@@ -52,7 +52,10 @@
 #    - Les fonctions communes avec ConfigEL.sh sont identiques dans les deux
 #      scripts : tests/check-common.sh le vérifie (liste : tests/common-functions.txt).
 # =============================================================================
+# shellcheck disable=SC2329  # fonctions appelées par leur nom : app_<clé>, valid_<type>, trap
 set -o pipefail   # échec d'un tube = échec de la commande
+umask 022         # droits prévisibles, même si root a un umask restrictif (clés et dépôts lisibles par apt, dnf)
+PATH=$PATH:/usr/sbin:/sbin   # « su » sans tiret les oublie sur Debian
 
 readonly SCRIPT_VERSION="1.1"
 
@@ -71,6 +74,7 @@ readonly U="__unset__"
 PROXY_URL=${PROXY_URL-$U}      # variables d'environnement acceptées : PROXY_URL,
 PROXY_USER=${PROXY_USER-$U}    # PROXY_USER, PROXY_PASS et UBUNTU_PRO_TOKEN
 PROXY_PASS=${PROXY_PASS-}      # (secrets jamais en option : visibles dans ps)
+export -n PROXY_PASS           # secret non transmis aux programmes lancés
 PRO_TOKEN=${UBUNTU_PRO_TOKEN-}; unset UBUNTU_PRO_TOKEN     # non transmis aux commandes lancées
 NO_PROXY_LIST=$U
 PERSIST_PROXY=$U
@@ -168,14 +172,14 @@ run() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || warn "Échec (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 # Idem pour une étape facultative : un échec est seulement signalé.
 try() {
   if (( DRY_RUN )); then info "[simulation] $(shown "$@")"; return 0; fi
   "$@"; local rc=$?
   (( rc == 0 )) || info "Non abouti (code $rc) : $(shown "$@")"
-  return $rc
+  return "$rc"
 }
 # write_file CHEMIN CONTENU [DROITS] : écrit un fichier ; respecte la simulation.
 # L'original est gardé en .configel.bak lors de la première modification (une
@@ -242,7 +246,7 @@ pkg_install() {
     fi
   fi
   if (( ${#missing[@]} )); then info "Indisponibles pour $REL (ignorés) : ${missing[*]}"; rc=1; fi
-  return $rc
+  return "$rc"
 }
 # dpkg_repair : un paquet dont la configuration échoue ferait échouer toutes les
 # commandes apt suivantes. Nouvel essai de configuration, sinon le paquet est retiré.
@@ -434,7 +438,10 @@ urlencode() {
   printf '%s' "$out"
 }
 # cfg_escape TEXTE : échappe \\ et " pour un fichier de configuration curl (-K)
-cfg_escape() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+cfg_escape() {          # valeur entre guillemets pour « curl -K » ; un retour à la ligne y ajouterait une option
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; printf '%s' "${s//$'\r'/\\r}"
+}
 # norm_proxy URL : ajoute http:// si besoin et retire la barre oblique finale
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 # proxy_hostport : « hôte:port » du proxy choisi, sans schéma
@@ -1298,7 +1305,7 @@ app_ok() {
 app_chrome() {
   installed google-chrome-stable && { info "Déjà présent : Google Chrome"; return 0; }
   local u=https://dl.google.com/linux/chrome/deb
-  add_repo google-chrome $u stable main https://dl.google.com/linux/linux_signing_key.pub amd64
+  add_repo google-chrome "$u" stable main https://dl.google.com/linux/linux_signing_key.pub amd64
   pkg_install google-chrome-stable; dedupe_repo google-chrome dl.google.com/linux/chrome
 }
 app_edge() {
@@ -1973,44 +1980,50 @@ on_interrupt() {
 }
 
 # ========================= 15. PROGRAMME PRINCIPAL ===========================
-parse_args "$@"
-if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
-  (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
-  LOG_DIR="${TMPDIR:-/tmp}/configdeb-$EUID"; LOCK_FILE="${TMPDIR:-/tmp}/configdeb-$EUID.lock"
-  info "Simulation sans les droits root : journal dans $LOG_DIR."
-fi
-trap on_interrupt INT TERM
-trap cleanup EXIT
-detect_system
-apt_init
-exec 9>"$LOCK_FILE"
-if command -v flock >/dev/null 2>&1; then
-  flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
-fi
-if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
+# Tout est dans une fonction, appelée à la dernière ligne : un fichier tronqué ou modifié
+# pendant l'exécution ne peut pas être exécuté à moitié.
+main() {
+  parse_args "$@"
+  if (( EUID != 0 )); then                  # la simulation (-n) ne modifie rien : root inutile
+    (( DRY_RUN )) || die "Ce script doit être lancé en tant que root (ou en simulation avec -n)."
+    LOG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/configdeb-XXXXXXXX") || die "Dossier temporaire impossible à créer."
+    LOCK_FILE="$LOG_DIR/verrou"             # dossier privé : un nom prévisible dans /tmp pourrait être piégé
+    info "Simulation sans les droits root : journal dans $LOG_DIR."
+  fi
+  trap on_interrupt INT TERM
+  trap cleanup EXIT
+  detect_system
+  apt_init
+  exec 9>"$LOCK_FILE"
+  if command -v flock >/dev/null 2>&1; then
+    flock -n 9 || die "Une autre exécution de $SCRIPT_NAME est déjà en cours."
+  fi
+  if is_unset INTERACTIVE; then if [[ -t 0 ]]; then INTERACTIVE=1; else INTERACTIVE=0; fi; fi
 
-if (( INTERACTIVE )); then wizard; else apply_defaults; fi
-start_log
-STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
-STARTED=$(date '+%F %T')                  # repère des refus AppArmor
-(( INTERACTIVE )) || { step "Récapitulatif"; recap; }
+  if (( INTERACTIVE )); then wizard; else apply_defaults; fi
+  start_log
+  STAGE=execution                           # à partir d'ici, une interruption laisse un état partiel
+  STARTED=$(date '+%F %T')                  # repère des refus AppArmor
+  (( INTERACTIVE )) || { step "Récapitulatif"; recap; }
 
-do_proxy
-do_archive
-do_bootstrap
-do_support
-do_components
-do_thirdparty
-do_upgrade
-do_packages
-do_firewall
-do_guest_tools
-do_groups
-do_apps
-do_versions
-do_flatpak
-do_firmware
-do_cockpit
-do_autoupdates
-do_pac
-do_summary
+  do_proxy
+  do_archive
+  do_bootstrap
+  do_support
+  do_components
+  do_thirdparty
+  do_upgrade
+  do_packages
+  do_firewall
+  do_guest_tools
+  do_groups
+  do_apps
+  do_versions
+  do_flatpak
+  do_firmware
+  do_cockpit
+  do_autoupdates
+  do_pac
+  do_summary
+}
+main "$@"; exit $?

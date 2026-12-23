@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  outils/commun.sh - Recopie le code commun dans les trois scripts
+#  outils/commun.sh - Recopie le code commun dans les quatre scripts
 #  Chaque script reste un fichier unique, téléchargeable seul. Leurs fonctions communes
 #  n'existent pourtant qu'à un endroit : commun/fonctions.sh. Les modifier là, puis :
-#    outils/commun.sh              met à jour ConfigEL.sh, ConfigDEB.sh et ConfigSUSE.sh
+#    outils/commun.sh              met à jour les quatre scripts (puis : outils/empreintes.sh)
 #    outils/commun.sh --verifier   ne change rien ; code 1 si une copie a divergé
 #  Une fonction n'est remplacée que dans les scripts qui la définissent déjà.
 # =============================================================================
@@ -13,7 +13,7 @@ src=commun/fonctions.sh check=0 rc=0
 [[ $1 == --verifier ]] && check=1
 bash -n "$src"
 t=$(mktemp); trap 'rm -f "$t"' EXIT
-for f in ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh; do
+for f in ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh; do
   # Une fonction va de « nom() » en début de ligne à la première accolade fermante en
   # début de ligne, ou tient sur une seule ligne.
   LC_ALL=C awk '
