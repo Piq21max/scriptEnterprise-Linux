@@ -49,9 +49,9 @@ readonly SCRIPT_VERSION="2026.12.1"          # = étiquette « v2026.12.1 » du 
 readonly SOURCE_URL="https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux"
 # « version empreinte » de chaque script. Écrites par outils/empreintes.sh : ne pas les
 # modifier à la main.
-readonly SUM_ConfigEL="8.8 bdac0836ac326fb6a9d3da7201f5cfa6ca30aaf87fba91b5e29188f1e1ff4ccc"
-readonly SUM_ConfigDEB="1.1 4b08c690fcd76e294ac890c21c59ee767cea5241eec0c6c74c43580608df0447"
-readonly SUM_ConfigSUSE="1.0 a491e8f15f74ad8e74f48dbec761bd74f5eebd50e2a040f6f383a9edef694f0b"
+readonly SUM_ConfigEL="8.8 0bbe81989bf1ad98eabd553055fb6ca1b3f312ccf26594bc3b3f8e20bb7b2cc4"
+readonly SUM_ConfigDEB="1.1 235dbb7ec3e25f44f31fa7643a96f5c974e60320acb9b83fc2d29c80b6d12ab1"
+readonly SUM_ConfigSUSE="1.0 a7a106179b943bd30a69ed007e1cb05f8972403563de4c7a6f733ad81f220104"
 DEFAULT_PROXY=""     # proxy proposé, et utilisé par --yes si Internet ne répond pas en direct
 readonly TEST_URL="https://raw.githubusercontent.com/"
 readonly MAX_KB=2048                         # taille maximale acceptée d'un script
@@ -100,12 +100,15 @@ clean_env() {
   export PATH
   unset -v CDPATH GLOBIGNORE; IFS=$' \t\n'
 }
+# open_to_all CHEMIN : modifiable par tous les utilisateurs ? Dans le doute (stat absent ou en
+# échec), répond oui : un contrôle impossible ne doit jamais passer pour un contrôle réussi.
+open_to_all() { local m; m=$(stat -L -c %a -- "$1" 2>/dev/null); [[ ! $m =~ ^[0-7]+$ ]] || (( 8#$m & 2 )); }
 # make_workdir : dossier privé. /run (root seul, vidé au redémarrage) plutôt que /tmp.
 make_workdir() {
   local base=${TMPDIR:-/tmp}
   if (( EUID == 0 )); then
     base=/run
-    [[ -d $base && -O $base && ! -L $base && -z $(find "$base" -maxdepth 0 -perm -0002) ]] || base=/root
+    if [[ ! -d $base || ! -O $base || -L $base ]] || open_to_all "$base"; then base=/root; fi
   fi
   WORK=$(mktemp -d "$base/configlinux.XXXXXXXXXX") || die "Impossible de créer un dossier de travail dans $base."
   [[ -d $WORK && -O $WORK && ! -L $WORK ]] || refuse "Dossier de travail douteux : $WORK"
@@ -197,7 +200,7 @@ fetch() {
   rc=$?
   case $rc in
     0) return 0 ;;
-    127) warn "curl et wget sont absents : installer l'un des deux, ou copier $CHILD à côté de ce lanceur." ;;
+    127) warn "curl et wget sont absents : installer l'un des deux, ou copier $CHILD.sh à côté de ce lanceur." ;;
     22|8) warn "Fichier refusé par le serveur ou par le proxy : $1" ;;
     60|77) warn "Certificat HTTPS refusé. Si le proxy déchiffre le trafic, installer d'abord le certificat racine de l'entreprise dans le système." ;;
     *) warn "Téléchargement impossible (code $rc) : $1" ;;
@@ -444,12 +447,13 @@ main() {
   (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 402 )) || die "bash 4.2 ou plus récent est nécessaire."
   clean_env
   PROXY_URL=${PROXY_URL-$U}; PROXY_USER=${PROXY_USER-}; PROXY_PASS=${PROXY_PASS-}
-  export -n PROXY_URL PROXY_USER PROXY_PASS UBUNTU_PRO_TOKEN      # pas transmis à curl, find...
+  export -n PROXY_URL PROXY_USER PROXY_PASS UBUNTU_PRO_TOKEN      # pas transmis à curl, sed...
   parse_args "$@"
   SELF_DIR=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || die "Dossier du lanceur introuvable."
   if (( EUID == 0 )); then
-    [[ -z $(find "$SELF_DIR/${BASH_SOURCE[0]##*/}" -maxdepth 0 -perm -0002) ]] ||
+    if open_to_all "$SELF_DIR/${BASH_SOURCE[0]##*/}"; then
       refuse "Ce lanceur est modifiable par tous les utilisateurs (chmod o-w ${BASH_SOURCE[0]})."
+    fi
   elif (( ! DRY_RUN )) && [[ $MODE == run ]]; then
     die "A lancer en root (sudo), ou en simulation avec -n."
   fi
@@ -476,4 +480,4 @@ main() {
   return "$rc"
 }
 
-main "$@"; exit $?
+{ main "$@"; exit $?; }      # accolades : coupée n'importe où, cette ligne est une erreur de syntaxe

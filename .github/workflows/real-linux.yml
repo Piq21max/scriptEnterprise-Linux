@@ -32,7 +32,7 @@ jobs:
           - { name: "Fedora 45", image: "registry.fedoraproject.org/fedora:45", want: ConfigEL }
           - { name: "Amazon Linux 2023", image: "public.ecr.aws/amazonlinux/amazonlinux:2023", want: ConfigEL }
           - { name: "Debian 13 (wget seul)", image: "debian:13", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y wget ca-certificates" }
-          - { name: "Debian 11", image: "debian:11", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
+          - { name: "Debian 12", image: "debian:12", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
           - { name: "Ubuntu 16.04", image: "ubuntu:16.04", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
           - { name: "Ubuntu 26.04", image: "ubuntu:26.04", want: ConfigDEB, prep: "apt-get -qq update && apt-get -qq install -y curl ca-certificates" }
           - { name: "openSUSE Leap 16.1", image: "registry.opensuse.org/opensuse/leap:16.1", want: ConfigSUSE }

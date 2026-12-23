@@ -2026,4 +2026,4 @@ main() {
   do_pac
   do_summary
 }
-main "$@"; exit $?
+{ main "$@"; exit $?; }      # accolades : coupée n'importe où, cette ligne est une erreur de syntaxe

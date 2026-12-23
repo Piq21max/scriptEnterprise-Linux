@@ -5,7 +5,7 @@
 #  En root (directement, ou par sudo sans mot de passe) : mêmes garanties avec un faux
 #  script enfant inoffensif. Rien n'est installé ni modifié.
 # =============================================================================
-# shellcheck disable=SC2015,SC2016  # ok et ko réussissent toujours ; texte littéral voulu
+# shellcheck disable=SC2015,SC2016,SC2329  # ok et ko réussissent toujours ; texte littéral voulu
 set -o pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/.." && pwd)
 if (( EUID == 0 )) && [[ $1 != --root ]]; then      # la partie sans root tourne sous « nobody »
@@ -92,8 +92,12 @@ sed 's/^readonly SUM_ConfigDEB=.*/readonly SUM_ConfigDEB=""/' "$L" > "$WORK/vide
 t "empreinte de référence absente : refus" 3 'absente ou mal formée' -- "${deb[@]}" bash "$WORK/vide/Sans.sh" --check --offline
 t "lecture depuis un tube refusée" 3 'curl \| bash' -- bash -c "cat '$L' | bash"
 t "lecture par substitution refusée" 3 'curl \| bash' -- bash -c "bash <(cat '$L') --check"
-head -c 12000 "$L" > "$WORK/vide/Coupe.sh"
-t "lanceur tronqué : rien n'est lancé" 2 '! ConfigLinux 20|ENFANT' -- "${deb[@]}" bash "$WORK/vide/Coupe.sh" --check
+bad=0; n=$(stat -c %s "$L")                 # coupures : partout, puis octet par octet à la fin
+for c in $(seq 500 1499 "$n") $(seq $((n - 110)) $((n - 78))); do
+  head -c "$c" "$L" > "$D/Coupe.sh"
+  "${deb[@]}" bash "$D/Coupe.sh" -n --yes --offline --sha256 "$H" 2>&1 </dev/null | grep -q '^ENFANT\|ConfigLinux 20.*=====' && bad=$c
+done
+if (( ! bad )); then ok "lanceur tronqué : rien n'est lancé"; else ko "lanceur tronqué à $bad octets sur $n : quelque chose a été lancé"; fi
 t "sans root et sans -n : refus" 1 'root' -- "${deb[@]}" "$D/ConfigLinux.sh" --yes
 
 echo "== Transmission au script lancé"
@@ -159,7 +163,7 @@ rm "$WORK/vide/ConfigDEB.sh"
 
 echo "== Téléchargement sans curl (faux wget)"
 W=$WORK/wget; mkdir "$W"; cp "$HERE"/stubs-deb/* "$W/"; rm -f "$W/curl"
-for c in bash sed find sha256sum mktemp chmod cp rm cat head uname dirname env grep tr stat; do ln -s "$(command -v $c)" "$W/$c" 2>/dev/null; done
+for c in bash sed sha256sum mktemp chmod cp rm cat head uname dirname env grep tr stat; do ln -s "$(command -v $c)" "$W/$c" 2>/dev/null; done
 printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> %s/appels; echo "PX=$https_proxy" >> %s/proxy_vu\nwhile (( $# )); do [[ $1 == -O ]] && out=$2; shift; done\n[[ -z $out ]] || cat %s/reponse > "$out"\n' "$W" "$W" "$N" > "$W/wget"; chmod +x "$W/wget"
 t "wget en secours" 0 'est vérifié' -- env PATH="$W" OS_RELEASE="$HERE/os-release/deb13" PROXY_PASS="$secret" "$V" --check -p px.exemple.local:3128 --proxy-user jdoe
 if grep -q -- '--no-config .*--max-redirect=0' "$W/appels" && ! grep -qF 'p@ss' "$W/appels"; then ok "wget : HTTPS strict, mot de passe hors arguments"; else ko "arguments de wget"; cat "$W/appels"; fi
@@ -191,6 +195,8 @@ if [[ -e $WORK/bashenv ]] || grep -q 'FONCTION IMPORTEE' "$WORK/dernier.log"; th
 grep -q '^DROITS 500 0 700 0' "$WORK/dernier.log" && ok "copie privée appartenant à root" || ko "droits de la copie"
 if grep -qF "PASS<$secret>" "$WORK/dernier.log" && grep -q '^SECRETS VISIBLES 0' "$WORK/dernier.log"; then ok "mot de passe transmis, invisible dans ps"; else ko "mot de passe"; fi
 t "script modifié refusé" 3 'Empreinte incorrecte' -- "$L" --yes --offline -p 127.0.0.1:9
+eval "$(sed -n '/^open_to_all()/p' "$L")"; stat() { return 127; }
+if open_to_all "$L"; then ok "contrôle impossible (stat absent) : refus"; else ko "contrôle impossible accepté"; fi; unset -f stat
 chmod o+w "$L"; t "lanceur modifiable par tous refusé" 3 'modifiable par tous' -- "$L" --yes --offline
 if compgen -G '/run/configlinux.*' >/dev/null; then ko "dossier de travail oublié dans /run"; else ok "dossier de travail supprimé"; fi
 fi
