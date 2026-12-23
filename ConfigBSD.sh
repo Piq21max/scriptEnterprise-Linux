@@ -240,14 +240,15 @@ netbsd_https() {
     warn "Dépôt NetBSD en clair dans $f : ses paquets, non signés, peuvent être modifiés en route."
   fi
 }
-# installed NOM : paquet installé ? (nom sans version ; « nom--variante » et « nom%branche »
-# d'OpenBSD, « nom>=1<2 » de NetBSD sont ramenés au nom)
+# installed NOM : paquet installé ? Sur OpenBSD, « nom--variante » est ramené au nom, et
+# « nom%branche » cherche cette branche ; NetBSD comprend lui-même « nom>=1<2 ».
 installed() {
   local n
-  n=${1%%--*}; n=${n%%\%*}; n=${n%%[<>]*}
+  n=${1%%--*}
   case $OS in
     FreeBSD) pkg info -e "$n" ;;
-    OpenBSD) pkg_info -q -e "$n-*" ;;
+    OpenBSD) case $n in *%*) n="${n%%\%*}-${n#*%}.*" ;; *) n="$n-*" ;; esac
+             pkg_info -q -e "$n" ;;
     *)       pkg_info -q -e "$n" ;;
   esac >/dev/null 2>&1
 }

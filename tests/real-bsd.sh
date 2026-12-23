@@ -49,13 +49,18 @@ case $STAGE in
     cmp LICENSE "$OUT/LICENSE"; t "README : téléchargement avec les outils du système" $?
     b=$(sed -n 's/^B=\([0-9a-f]*\).*/\1/p' README.md)
     if [ "$(sha256 -q ConfigBSD.sh)" = "$b" ]; then ok "README : empreinte de ConfigBSD.sh"; else ko "README : empreinte de ConfigBSD.sh"; fi
-    set -- --apps admin,reseau,sudo,prometheus,netdata,nginx,bruteforce --groups development,security --auto-updates all --auto-reboot when-needed \
+    set -- --apps admin,reseau,sudo,prometheus,netdata,nginx,bruteforce --groups development,security,server-tools \
+      --php 8.4 --nodejs 24 --postgresql 18 --java 21 --python 3.13 --auto-updates all --auto-reboot when-needed \
       --auto-time 03:05 --firewall enable --open 80,443 --hardening --packages figlet,paquet-inexistant --no-reboot "$@"
     passe simulation -n --yes "$@"
     passe installation --yes "$@"
     cat "$OUT/installation.log"
-    passe relance --yes --no-upgrade --apps admin,prometheus --firewall enable --open 80,443 --auto-updates all --auto-time 03:05 --no-reboot
-    grep -q "Déjà présents" "$OUT/relance.log"; t "relance : paquets déjà présents reconnus" $?
+    if grep 'Indisponibles' "$OUT/installation.log" | grep -v ': paquet-inexistant$'; then ko "nom de paquet inconnu"; else ok "tous les noms de paquets existent"; fi
+    passe relance --yes --no-upgrade --nodejs 24 --java 21 --python 3.13 --apps admin,prometheus --firewall enable --open 80,443 --auto-updates all --auto-time 03:05 --no-reboot
+    if grep -q "Déjà présents" "$OUT/relance.log" && ! grep -qE "Installation paquet|Indisponibles|^Installing|\] installing|to be INSTALLED" "$OUT/relance.log"; then ok "relance : tout est reconnu, rien n'est réinstallé"
+    else ko "relance : paquets réinstallés"; tail -n 60 "$OUT/relance.log"; fi
+    case $OS in FreeBSD) v='openjdk17' ;; OpenBSD) v='jdk%17' ;; *) v='nodejs>=20<21' ;; esac
+    ( sed '$d' ConfigBSD.sh; echo "init_state; OS=$OS; ! installed '$v'" ) > "$OUT/version.sh"; /bin/sh "$OUT/version.sh"; t "autre version ($v) non confondue avec celle installée" $?
     pare_feu; cat "$OUT/regles.txt"
     if [ "$OS" = NetBSD ]; then
       ! grep -v -e '^#' -e '^https://' -e '^$' /usr/pkg/etc/pkgin/repositories.conf; t "dépôt de paquets en HTTPS seulement" $?
