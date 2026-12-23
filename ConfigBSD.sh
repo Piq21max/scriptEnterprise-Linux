@@ -247,8 +247,10 @@ installed() {
   n=${1%%--*}
   case $OS in
     FreeBSD) pkg info -e "$n" ;;
-    OpenBSD) case $n in *%*) n="${n%%\%*}-${n#*%}.*" ;; *) n="$n-*" ;; esac
-             pkg_info -q -e "$n" ;;
+    OpenBSD) case $n in
+        *%*) pkg_info -q | grep -q "^${n%%\%*}-${n#*%}\." ;;
+        *)   pkg_info -q -e "$n-*" ;;
+      esac ;;
     *)       pkg_info -q -e "$n" ;;
   esac >/dev/null 2>&1
 }
@@ -1164,7 +1166,6 @@ do_apps() {
 # do_versions : noms des paquets versionnés, différents sur chaque BSD.
 do_versions() {
   local v
-  local c
   [ -n "$PHP_VER$NODE_VER$PG_VER$JAVA_VERS$PYTHON_VERS$USER_PKGS" ] || return 0
   step "Versions et paquets supplémentaires"
   if [ -n "$PHP_VER" ]; then
@@ -1186,10 +1187,11 @@ do_versions() {
     esac
   fi
   for v in $(echo "$JAVA_VERS" | tr ',' ' '); do if [ "$OS" = OpenBSD ]; then pkg_install "jdk%$v"; else pkg_install "openjdk$v"; fi; done
-  for v in $(echo "$PYTHON_VERS" | tr ',' ' '); do
-    if [ "$OS" = OpenBSD ]; then c="python%$v"; else c="python$(echo "$v" | tr -d .)"; fi
-    pkg_install "$c"
-  done
+  if [ -n "$PYTHON_VERS" ] && [ "$OS" = OpenBSD ]; then
+    pkg_install python%3; note "OpenBSD ne fournit qu'une version de Python 3 : vérifier avec python3 --version."
+  else
+    for v in $(echo "$PYTHON_VERS" | tr ',' ' '); do pkg_install "python$(echo "$v" | tr -d .)"; done
+  fi
   # shellcheck disable=SC2046  # liste de paquets, découpage voulu
   [ -z "$USER_PKGS" ] || pkg_install $(echo "$USER_PKGS" | tr ',' ' ')
 }
@@ -1320,7 +1322,6 @@ take_lock() {
 # execute : toutes les étapes, dans l'ordre. Lancée dans un tube vers le journal ; son code
 # retour passe par un fichier du dossier privé.
 execute() {
-  STAGE=execution
   if [ "$INTERACTIVE" != 1 ]; then step "Récapitulatif"; recap; fi
   do_proxy
   step "Gestionnaire de paquets"
@@ -1364,6 +1365,7 @@ main() {
   else LOG_FILE=/dev/null; info "Simulation sans les droits root : pas de journal."; fi
   echo 1 > "$WORK/rc"                                # reste à 1 si l'exécution est interrompue
   if [ "$INTERACTIVE" = 1 ]; then recap >> "$LOG_FILE"; fi
+  STAGE=execution                                    # ici : « execute » tourne dans un sous-shell
   execute 2>&1 | tee -i -a "$LOG_FILE"
   return "$(cat "$WORK/rc")"
 }

@@ -60,7 +60,7 @@ sh ConfigBSD.sh --yes --apps admin,prometheus --firewall enable --admin-source 1
 
 - Les règles du port SSH sont **sans état** : elles ne coupent pas une connexion déjà ouverte.
 - Les règles sont contrôlées avant d'être chargées, puis seulement après rendues permanentes.
-- En mode assistant, il faut confirmer depuis une seconde connexion. Sans réponse en 3 minutes, l'état d'avant est rétabli.
+- En mode assistant, il faut confirmer depuis une seconde connexion. Sans réponse en 3 minutes, ou si la session est coupée, l'état d'avant est rétabli.
 - Un `pf.conf` ou un `npf.conf` que vous avez écrit n'est **jamais** remplacé.
 - Après une mise à jour, `sshd -t` est vérifié. S'il échoue, le redémarrage est suspendu.
 
@@ -82,6 +82,7 @@ Comme sur Linux, le mot de passe passe par la question masquée ou la variable `
 | Paquets signés | oui | oui | **non** : HTTPS imposé au dépôt officiel, dépôt en clair signalé |
 | Retour arrière | environnement de démarrage ZFS créé avant la mise à jour | – | – |
 | Netdata | oui | n'existe pas | n'existe pas |
+| Node.js, PostgreSQL, Python | version au choix | une seule version, celle du système | version au choix |
 | `sudo` | paquet | `doas`, déjà présent | paquet |
 | Agent QEMU | oui | oui ; dans Proxmox, régler le type de l'agent sur ISA | dans le noyau |
 
@@ -91,6 +92,6 @@ Un paquet absent d'un système est signalé et ignoré.
 
 **Banc simulé** (`tests/run-tests-bsd.sh`) dans trois shells proches de ceux des BSD.
 
-**Essais réels** dans six machines virtuelles : FreeBSD 15.2 et 14.5, OpenBSD 8.0 et 7.9, NetBSD 11.1 et 10.2. À chaque fois : simulation, installation, activation du pare-feu par une session SSH, relance, installation et mise à jour par un proxy avec identifiant, puis redémarrage.
+**Essais réels** dans six machines virtuelles : FreeBSD 15.2 et 14.5, OpenBSD 8.0 et 7.9, NetBSD 11.1 et 10.2. À chaque fois : simulation, installation, activation du pare-feu par une session SSH, retour automatique si cette session est coupée, relance, installation et mise à jour par un proxy avec identifiant, puis redémarrage.
 
-**Non vérifié en réel** : machine physique (microcode, Wi-Fi), ZFS, FreeBSD installé avec la base en paquets, jail, arm64, VMware, Hyper-V, Xen, VirtualBox et Proxmox, retour automatique du pare-feu dans l'assistant. Voir la [validation sur machine virtuelle](validation-vm.md).
+**Non vérifié en réel** : machine physique (microcode, Wi-Fi), ZFS, FreeBSD installé avec la base en paquets, jail, arm64, VMware, Hyper-V, Xen, VirtualBox et Proxmox, assistant de bout en bout. Voir la [validation sur machine virtuelle](validation-vm.md).

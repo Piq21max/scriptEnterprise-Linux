@@ -48,6 +48,7 @@ Le banc simulé ne voyait pas ces défauts, trouvés dans six machines virtuelle
 | `freebsd-update` prend l'identifiant d'une adresse `http://nom:mdp@proxy` pour le nom du proxy ; la bibliothèque de NetBSD ne décode pas les `%XX` | identifiant transmis à part, dans `HTTP_PROXY_AUTH` |
 | La même bibliothèque encode mal les caractères accentués sur Intel et AMD | message clair, compte sans accent conseillé |
 | Certaines installations de NetBSD ont un dépôt en `http://` ou `ftp://`, sans paquets signés | HTTPS imposé au dépôt officiel |
+| Session coupée pendant la confirmation du pare-feu : le retour automatique ne trouvait plus son fichier | il relit la configuration du système, pas encore remplacée |
 | `npfctl start` échoue si npf est déjà actif : une relance croyait les règles refusées | état du filtre vérifié d'abord |
 
 D'où la règle : aucun avertissement n'est admis dans ces essais.

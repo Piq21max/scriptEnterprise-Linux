@@ -100,6 +100,7 @@ expect o80 '\[simulation\] syspatch'
 expect o80 'pkg_add -Iu'
 expect o80 'pkg_add -I bash vim-- git'
 expect o80 'pkg_add -I jdk%21'
+expect o80 'pkg_add -I python%3$'
 expect o80 "netdata.*n'existe pas|Netdata.*n'existe pas"
 expect o80 'écriture de /etc/sysctl.conf' absent
 expect o79 'plus ceux des paquets'

@@ -45,7 +45,7 @@ En root :
 
 ```sh
 V=v2026.12.1
-B=8ed6a012192cf7f62d52d06ea54929d7340d3f365f682984109f86fa17ce688f
+B=98e32895d0b2263ee9207951e76712e3842992e3bba30a66dec2a0ebf9ed98df
 U="https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/$V/ConfigBSD.sh"
 fetch "$U"                                       # FreeBSD
 ftp "$U"                                         # OpenBSD, NetBSD
