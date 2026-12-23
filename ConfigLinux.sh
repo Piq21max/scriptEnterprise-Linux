@@ -49,9 +49,9 @@ readonly SCRIPT_VERSION="2026.12.1"          # = étiquette « v2026.12.1 » du 
 readonly SOURCE_URL="https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux"
 # « version empreinte » de chaque script. Écrites par outils/empreintes.sh : ne pas les
 # modifier à la main.
-readonly SUM_ConfigEL="8.8 0bbe81989bf1ad98eabd553055fb6ca1b3f312ccf26594bc3b3f8e20bb7b2cc4"
-readonly SUM_ConfigDEB="1.1 235dbb7ec3e25f44f31fa7643a96f5c974e60320acb9b83fc2d29c80b6d12ab1"
-readonly SUM_ConfigSUSE="1.0 a7a106179b943bd30a69ed007e1cb05f8972403563de4c7a6f733ad81f220104"
+readonly SUM_ConfigEL="8.8 8d43230d6ca58e402890f15ba9ffc1bd9c5f842aa547792f7bc41dba6421a0a3"
+readonly SUM_ConfigDEB="1.1 923ad0e5ac8fbd6ce0994a03ac25dabae8977f7c359c36b033a30bba4cbb97e8"
+readonly SUM_ConfigSUSE="1.0 82f60f9519476aa48dc8a4bd44aa2a7fa92a376bc5e43278542ea5f05c9ad17e"
 DEFAULT_PROXY=""     # proxy proposé, et utilisé par --yes si Internet ne répond pas en direct
 readonly TEST_URL="https://raw.githubusercontent.com/"
 readonly MAX_KB=2048                         # taille maximale acceptée d'un script
@@ -134,7 +134,7 @@ urlencode() {
 norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%/}"; }
 proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps

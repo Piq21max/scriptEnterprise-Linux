@@ -49,8 +49,8 @@
 #    - AppArmor n'est jamais assoupli ; ses refus sont signalés dans le bilan.
 #    - Mots de passe et jetons : jamais en option (visibles dans ps).
 #    - Compatible bash 4.3 (Ubuntu 14.04).
-#    - Les fonctions communes avec ConfigEL.sh sont identiques dans les deux
-#      scripts : tests/check-common.sh le vérifie (liste : tests/common-functions.txt).
+#    - Les fonctions communes à tous les scripts viennent de commun/fonctions.sh et y
+#      sont recopiées par outils/commun.sh : les modifier là-bas, pas ici.
 # =============================================================================
 # shellcheck disable=SC2329  # fonctions appelées par leur nom : app_<clé>, valid_<type>, trap
 set -o pipefail   # échec d'un tube = échec de la commande
@@ -156,9 +156,8 @@ installed() {
     dpkg-query -W -f='${Status}\n' "$p" 2>/dev/null | grep -q '^install ok installed' || return 1
   done
 }
-# shown ARGS : texte d'une commande prêt à afficher, mot de passe du proxy masqué
-# (option --proxypassword de subscription-manager, et partout ailleurs s'il fait au
-# moins 4 caractères : plus court, le masquer déformerait le reste du texte).
+# shown ARGS : texte d'une commande prêt à afficher, mot de passe du proxy masqué s'il fait
+# au moins 4 caractères (plus court, le masquer déformerait le reste du texte).
 shown() {
   local s="$*"
   if [[ -n $PROXY_PASS ]]; then
@@ -314,7 +313,7 @@ add_key() {
   [[ -s $dst ]] && return 0
   if (( DRY_RUN )); then info "[simulation] clé $2 -> $dst"; return 0; fi
   mktmp t || return 1
-  curl -fsSL --retry 3 --max-time 60 -o "$t" "$2" || { warn "Clé introuvable : $2"; return 1; }
+  curl -q -fsSL --retry 3 --max-time 60 -o "$t" "$2" || { warn "Clé introuvable : $2"; return 1; }
   h=$(mktemp -d); chmod 700 "$h"
   if grep -q 'BEGIN PGP' "$t"; then
     gpg --batch --yes --homedir "$h" --dearmor -o "$t.gpg" "$t" 2>/dev/null; TMP_FILES+=("$t.gpg")
@@ -381,13 +380,10 @@ dedupe_repo() {
 # ---- Services (systemd ; Upstart sur Ubuntu 14.04) et pare-feu (ufw) ----------
 # Sous Debian et Ubuntu, un paquet active et démarre lui-même son service : ces
 # fonctions le confirment et couvrent les services laissés inactifs.
-# Le script peut tourner sans systemd actif (chroot, %post de kickstart, conteneur) :
-# les services sont alors seulement activés (démarrage au prochain boot) et le
-# pare-feu est réglé hors ligne (firewall-offline-cmd).
-# SELinux : aucun booléen, aucun module ni mode n'est modifié. Les fichiers sont
-# écrits en place (jamais déplacés depuis /tmp) et gardent donc le contexte prévu
-# pour leur dossier ; les refus (AVC) survenus pendant l'exécution sont comptés
-# dans le bilan (do_checks).
+# Sans systemd actif (chroot, fin d'installation preseed, conteneur), ils sont seulement
+# activés et démarreront au prochain démarrage ; les règles ufw, elles, sont enregistrées.
+# AppArmor : aucun profil n'est modifié ; les refus survenus pendant l'exécution sont
+# comptés dans le bilan (do_checks).
 systemd_running() { [[ -d /run/systemd/system ]]; }
 # svc_enable UNITÉ... : active au démarrage et démarre tout de suite si systemd tourne.
 svc_enable() {
@@ -450,7 +446,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # si aucun proxy n'est donné. Les identifiants passent par l'entrée de curl, pas par ps.
 # Délai : 8 s, modifiable par la variable d'environnement NET_TIMEOUT.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -937,8 +933,6 @@ pro_attached() { local c; c=$(pro_cmd) && "$c" status --format json 2>/dev/null 
 # ======================== 10. ASSISTANT INTERACTIF ===========================
 # Sept étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
 # modifié sur la machine avant la confirmation qui suit le récapitulatif.
-# Sept étapes ; seuls les réglages encore « __unset__ » sont demandés. Rien n'est
-# modifié sur la machine avant la confirmation qui suit le récapitulatif.
 # title TEXTE : titre d'une étape de l'assistant
 title() { printf '\n%s== %s ==%s\n' "$BOLD" "$*" "$NORM"; }
 # Étape 2 : proxy (test direct, adresse, identifiant, test, permanence), puis PAC.
@@ -1254,7 +1248,6 @@ start_log() {
 }
 
 # ===================== 11. APPLICATIONS COMPLÉMENTAIRES ======================
-# Ajouter une application : clé dans APP_KEYS, app_label, app_ok et app_<clé>.
 # Ajouter une application : sa clé dans APP_KEYS (section 2), son libellé
 # (app_label), sa règle d'applicabilité (app_ok) et sa fonction app_<clé>.
 has_app() { [[ ,$APPS, == *",$1,"* ]]; }                       # has_app CLÉ : application choisie
@@ -1684,7 +1677,7 @@ microsoft_repo() {
   url_ok "$u" || { note "Microsoft ne publie pas pour $REL ; ignoré."; return 0; }
   if (( DRY_RUN )); then info "[simulation] installation de $u"; return 0; fi
   t=$(mktemp -d); TMP_FILES+=("$t"); chmod 755 "$t"
-  run curl -fsSL --retry 3 -o "$t/ms.deb" "$u" && run dpkg -i "$t/ms.deb" || return 0
+  run curl -q -fsSL --retry 3 -o "$t/ms.deb" "$u" && run dpkg -i "$t/ms.deb" || return 0
   for f in "$APT_DIR"/sources.list.d/microsoft-prod.list "$APT_DIR"/sources.list.d/microsoft-prod.sources; do [[ -f $f ]] && repo_check "$f"; done
   try "${APT[@]}" -qq update
 }
@@ -1784,7 +1777,7 @@ do_apps() {
     else info "$(app_label "$k") : non applicable ici ($REL, $ARCH, $(profile_label "$PROFILE")), ignoré."; fi
   done
 }
-# do_flatpak : Flathub (filtre Fedora retiré), mise à jour, applications choisies.
+# do_flatpak : Flathub, mise à jour, applications choisies.
 do_flatpak() {
   (( ENABLE_FLATPAK )) || return 0
   step "Flatpak"

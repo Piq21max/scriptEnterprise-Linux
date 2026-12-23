@@ -239,7 +239,7 @@ url_ok() { local c; c=$(http_code "$1" "$PROXY_URL"); [[ $c == [23]* ]]; }
 import_key() {
   (( DRY_RUN )) && { info "[simulation] import de la clé $1"; return 0; }
   local t; mktmp t || return 1
-  curl -fsSL --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
+  curl -q -fsSL --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
   run rpm --import "$t"
 }
 repo_known() { grep -qsF -- "${1%/}" "$ZYPP_DIR"/*.repo; }        # adresse déjà déclarée ?
@@ -360,7 +360,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # http_code URL [PROXY] : code HTTP obtenu (000 si injoignable) ; identifiants par
 # l'entrée de curl, pas par ps.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
@@ -1272,7 +1272,7 @@ do_thirdparty() {
     elif [[ -f $f ]]; then info "Déjà présent : dépôt Microsoft"
     elif ! url_ok "https://packages.microsoft.com/config/$d/prod.repo"; then note "Dépôt Microsoft : non publié pour $REL ; ignoré."
     elif (( DRY_RUN )); then info "[simulation] dépôt https://packages.microsoft.com/config/$d/prod.repo"
-    elif import_key "$MS_KEY" && import_key "$MS_KEY2" && mktmp t && curl -fsSL -o "$t" "https://packages.microsoft.com/config/$d/prod.repo"; then
+    elif import_key "$MS_KEY" && import_key "$MS_KEY2" && mktmp t && curl -q -fsSL -o "$t" "https://packages.microsoft.com/config/$d/prod.repo"; then
       write_file "$f" "$(<"$t")" 644 && repo_check "$(sed -n 's/^\[\(.*\)\].*/\1/p' "$f" | head -n 1)"
     fi
   fi

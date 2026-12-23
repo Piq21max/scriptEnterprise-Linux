@@ -523,7 +523,7 @@ proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 # si aucun proxy n'est donné. Les identifiants passent par l'entrée de curl, pas par ps.
 # Délai : 8 s, modifiable par la variable d'environnement NET_TIMEOUT.
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps

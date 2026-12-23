@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  commun/fonctions.sh - Fonctions communes à ConfigEL.sh, ConfigDEB.sh et ConfigSUSE.sh
+#  commun/fonctions.sh - Fonctions communes à ConfigLinux.sh, ConfigEL.sh, ConfigDEB.sh
+#                         et ConfigSUSE.sh
 #  Source unique : modifier ici, puis lancer outils/commun.sh, qui les recopie dans les
 #  scripts. Ce fichier ne s'exécute pas seul. Compatible bash 4.2 (EL7).
 # =============================================================================
@@ -128,7 +129,7 @@ norm_proxy() { local u=$1; [[ $u == *://* ]] || u="http://$u"; printf '%s' "${u%
 proxy_hostport() { local h=${PROXY_URL#*://}; printf '%s' "${h%/}"; }
 
 http_code() {
-  local args=(-s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
+  local args=(-q -s -o /dev/null -w '%{http_code}' --max-time "${NET_TIMEOUT:-8}")
   command -v curl >/dev/null 2>&1 || { echo 000; return; }
   if [[ -z $2 || $2 == "$U" ]]; then args+=(--noproxy '*'); else args+=(--proxy "$2"); fi
   if [[ -n $2 && $2 != "$U" && -n $PROXY_USER && $PROXY_USER != "$U" ]]; then   # identifiants via stdin, pas dans ps
