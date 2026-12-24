@@ -167,6 +167,7 @@ REBOOT_NEEDED=0; IS_VM=0; CRB_DONE=0; PROXY_SRC=""; START=$SECONDS
 UPGRADE_READY=0; EDGE_DONE=0; EL=0; FEDORA_VER=0; REL=""; IS_STREAM=0   # REL = libellé : « EL9 » ou « Fedora 44 »
 SL_OBSOLETE=0; PM_CONF=""
 HYPERVISOR=""; IS_CONTAINER=0; SVC_DEFERRED=(); SVC_MANUAL=(); AUDIT_START=""   # virtualisation, services, SELinux
+TMP_FILES=()                                    # fichiers temporaires, supprimés à la sortie
 FW_STATE=""; FW_CMD=(); FW_ZONE=""; FW_LIVE=0; FW_CHANGED=0        # pare-feu (voir fw_init)
 BOLD=""; NORM=""
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; NORM=$'\e[0m'; fi
@@ -215,11 +216,17 @@ try() {
 write_file() {
   if (( DRY_RUN )); then info "[simulation] écriture de $1"; return 0; fi
   mkdir -p "$(dirname "$1")" || { warn "Impossible de créer $(dirname "$1")"; return 1; }
-  [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
-  printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  if [[ ! -f $1 || $(<"$1") != "$(printf '%s' "$2")" ]]; then     # déjà identique : rien à écrire ni à garder
+    [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
+    printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  fi
   [[ -n $3 ]] && chmod "$3" "$1"
   return 0
 }
+
+# mktmp VAR : fichier temporaire (droits 600), supprimé à la sortie du script.
+mktmp() { local f; f=$(mktemp) || return 1; TMP_FILES+=("$f"); printf -v "$1" '%s' "$f"; }
+cleanup() { (( ${#TMP_FILES[@]} == 0 )) || rm -rf -- "${TMP_FILES[@]}"; }
 
 # ======== 4. GESTIONNAIRE DE PAQUETS (yum / dnf 4 / dnf5), SERVICES, PARE-FEU ======
 # Toutes les opérations sur les paquets et les dépôts passent par ces fonctions,
@@ -2887,6 +2894,7 @@ main() {
     info "Simulation sans les droits root : journal dans $LOG_DIR."
   fi
   trap on_interrupt INT TERM
+  trap cleanup EXIT
   detect_system
   pm_init
   exec 9>"$LOCK_FILE"

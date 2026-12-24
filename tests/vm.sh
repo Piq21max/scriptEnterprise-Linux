@@ -84,7 +84,7 @@ if ssh "${S[@]}" -p 2202 essai@127.0.0.1 true; then ok "joignable aussi par l'au
 tar -C "$HERE/.." -cf - ConfigLinux.sh tests/real-vm.sh | vm 'mkdir -p essai && tar -xf - -C essai' || arret "copie"
 etape() {      # etape NOM : une étape de real-vm.sh, en root dans la machine
   echo "== Étape « $1 » dans la machine"
-  vm "sudo bash essai/tests/real-vm.sh $1 $REF" || { ko "étape « $1 »"; [[ $1 == avant ]] && exit 1; }
+  vm "sudo bash essai/tests/real-vm.sh $1 $REF" || { ko "étape « $1 »"; [[ $1 == proxmox ]] && exit 1; }
 }
 redemarre() {
   local b; b=$(vm cat /proc/sys/kernel/random/boot_id); vm 'sudo systemctl reboot' 2>/dev/null; sleep 15

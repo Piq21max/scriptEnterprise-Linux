@@ -168,8 +168,10 @@ try() {
 write_file() {
   if (( DRY_RUN )); then info "[simulation] écriture de $1"; return 0; fi
   mkdir -p "$(dirname "$1")" || { warn "Impossible de créer $(dirname "$1")"; return 1; }
-  [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
-  printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  if [[ ! -f $1 || $(<"$1") != "$(printf '%s' "$2")" ]]; then     # déjà identique : rien à écrire ni à garder
+    [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
+    printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  fi
   [[ -n $3 ]] && chmod "$3" "$1"
   return 0
 }

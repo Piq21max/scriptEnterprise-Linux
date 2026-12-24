@@ -189,8 +189,10 @@ try() {
 write_file() {
   if (( DRY_RUN )); then info "[simulation] écriture de $1"; return 0; fi
   mkdir -p "$(dirname "$1")" || { warn "Impossible de créer $(dirname "$1")"; return 1; }
-  [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
-  printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  if [[ ! -f $1 || $(<"$1") != "$(printf '%s' "$2")" ]]; then     # déjà identique : rien à écrire ni à garder
+    [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
+    printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  fi
   [[ -n $3 ]] && chmod "$3" "$1"
   return 0
 }
@@ -2035,8 +2037,12 @@ do_checks() {
     read -r s < /sys/module/apparmor/parameters/enabled
     [[ $s == Y ]] || note "AppArmor est inactif : l'activer est recommandé."
     if (( ! DRY_RUN && ! IS_CONTAINER )) && systemd_running; then
-      n=$(journalctl -k --since "$STARTED" 2>/dev/null | grep -c 'apparmor="DENIED"')
-      (( n )) && warn "AppArmor a bloqué $n action(s) pendant l'exécution. Diagnostic : journalctl -k | grep DENIED"
+      s=$(journalctl -k --since "$STARTED" 2>/dev/null | grep 'apparmor="DENIED"')
+      if [[ -n $s ]]; then
+        n=$(grep -c . <<<"$s")
+        s=$(grep -o ' profile="[^"]*"' <<<"$s" | sort -u | sed 's/.*="//; s/"//' | paste -sd' ')
+        warn "AppArmor a bloqué $n action(s) pendant l'exécution (profils : ${s:-?}). Diagnostic : journalctl -k | grep DENIED"
+      fi
     fi
   fi
   if [[ -n $PROXMOX ]]; then :

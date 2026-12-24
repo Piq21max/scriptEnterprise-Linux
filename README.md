@@ -27,7 +27,7 @@ flowchart LR
 
 ```bash
 V=v2026.12.1
-S=8de4ac64f25c5dd2a8b6fde2d944e4bbcf1f2ff025f1888f6febeb5dbefcffc5
+S=03663a7e4055c928d46b9e43e65bd262652e90b417f9bc414fa4f764437f298d
 curl -fO "https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/$V/ConfigLinux.sh"
 echo "$S  ConfigLinux.sh" | sha256sum -c -       # doit répondre « OK » (ou « Réussi »)
 

@@ -35,6 +35,16 @@ interdit "aucun téléchargement exécuté directement" '(curl|wget|fetch) +[^|;
 # En « sh », les variables indirectes n'existent pas sans eval : trois fonctions d'une ligne, au nom fixé
 l=$(grep -nE '(^|[;&|( ])eval ' "${SCRIPTS[@]}" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#|^ConfigBSD\.sh:[0-9]+:(get|setv|is_unset)\(\)')
 if [[ -z $l ]]; then ok "aucun « eval » hors des trois accès indirects de ConfigBSD.sh"; else ko "eval : $l"; fi
+# La simulation n'exécute pas tout : une fonction appelée mais absente du fichier passerait inaperçue
+noms=$(sed -nE 's/^([a-z_0-9]+)\(\) .*/\1/p' ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh commun/fonctions.sh | sort -u)
+for f in ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh; do
+  l="" code=$(grep -vE '^[[:space:]]*#' "$f" | sed -E "s/'[^']*'//g; s/\(\([^)]*\)\)//g")      # sans commentaires, textes ni calculs
+  for n in $noms; do
+    grep -qE "^$n\(\)" "$f" && continue
+    grep -qE "(^|[;&|({!]|then|else|do|if|run|try|while|until)[[:space:]]*$n([[:space:];)]|\$)" <<<"$code" && l+=" $n"
+  done
+  if [[ -z $l ]]; then ok "$f : toutes les fonctions appelées existent"; else ko "$f : fonctions absentes :$l"; fi
+done
 interdit "aucun assouplissement de SELinux ni d'AppArmor" 'setenforce|SELINUX=(permissive|disabled)|aa-(disable|complain)'
 interdit "aucun droit d'écriture pour tous" 'chmod (-R )?(777|666|o\+w|a\+w)'
 interdit "aucun fichier temporaire au nom prévisible" '> */tmp/[a-z]'
@@ -79,6 +89,25 @@ if [[ ${#BON} != 40 || ${#AUTRE} != 40 || ${#VIEILLE} != 40 ]]; then ko "créati
   attaque "adresse inconnue" bonne https://ailleurs.exemple.local/cle
   verifie format-inconnu https://editeur.exemple.local/cle
   if [[ ! -s $K/sortie || $(empreintes) == "$BON " ]] && ! cmp -s "$K/sortie" "$K/format-inconnu"; then ok "clé d'un format inconnu de gpg : jamais transmise à rpm"; else ko "clé d'un format inconnu transmise"; fi
+  # Mêmes contrôles par le chemin complet de chaque script : téléchargement, contrôle, import
+  charge() {      # charge SCRIPT FICHIER : import par les fonctions du script, sans lancer le script
+    : > "$K/recues"
+    bash -c '
+      F=$2 K=$3; . <(sed "\$d; s/^readonly KEY_DIR=/KEY_DIR=/" "$1"); warn() { echo "$*"; }; info() { :; }; DRY_RUN=0; KEY_DIR="$K/kd"; PMC=(dnf)
+      key_prints() { [[ $1 == https://editeur.exemple.local/cle ]] && echo "$BONS"; }
+      curl() { local o; while (( $# )); do [[ $1 == -o ]] && o=$2; shift; done; cp "$F" "$o"; }
+      rpm() { cat "$2" >> "$K/recues"; }
+      rm -rf "$KEY_DIR"; rc=0; u=https://editeur.exemple.local/cle
+      if declare -F import_key >/dev/null; then import_key "$u" || rc=1; fi
+      if declare -F repo_key >/dev/null; then repo_key essai "$u" || rc=1; fi
+      if ! declare -F import_key >/dev/null; then mktmp k && key_fetch "$u" "$k" --armor && cat "$k" >> "$K/recues" || rc=1; fi
+      cleanup; exit $rc' _ "$1" "$K/$2" "$K" > "$K/log" 2>&1
+  }
+  for f in ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh; do
+    if [[ $(tail -n 1 "$f") != '{ main "$@"; exit $?; }'* ]]; then ko "$f : la dernière ligne n'est pas « main »"; continue; fi
+    if charge "$f" bonne && [[ -s $K/recues && ! $(<"$K/log") =~ (command not found|introuvable) ]]; then ok "$f : clé attendue importée"; else ko "$f : clé attendue non importée"; cat "$K/log"; fi
+    if charge "$f" pirate || [[ -s $K/recues ]]; then ko "$f : clé d'un pirate importée"; elif grep -q 'refusée' "$K/log"; then ok "$f : clé d'un pirate refusée"; else ko "$f : refus pour une autre raison"; cat "$K/log"; fi
+  done
   export BONS="$BON $VIEILLE"
   attaque "clé expirée seule" expiree
   if verifie avec-expiree https://editeur.exemple.local/cle && [[ $(empreintes) == "$BON " ]]; then ok "clé expirée à côté d'une valable : laissée de côté"; else ko "clé expirée : $(cat "$K/log")"; fi

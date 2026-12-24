@@ -25,7 +25,7 @@ etat() {
   { if command -v rpm >/dev/null; then rpm -qa | sort; else dpkg-query -W -f='${Package} ${Version}\n' | sort; fi
     find /etc -xdev -type f ! -name '*.lock' ! -name '*~' ! -path '*/pki/ca-trust/extracted/*' ! -name ld.so.cache ! -name adjtime ! -name resolv.conf \
       ! -name .updated ! -path '/etc/cups/*' ! -path '/etc/lvm/*' ! -path '/etc/pve/*' -exec sha256sum {} + | sort -k2
-    systemctl list-unit-files --no-legend --no-pager | awk '{ print $1, $2 }' | sort; } > "$1"
+    systemctl list-unit-files --no-legend --no-pager | awk '$2 != "transient" { print $1, $2 }' | sort; } > "$1"
 }
 # lance NOM options : le script va au bout, sans avertissement ni erreur du shell
 lance() {
@@ -41,7 +41,7 @@ protection() {      # SELinux ou AppArmor : toujours actif, aucun refus
     if [[ -z $a ]]; then ok "SELinux : aucun refus"; else ko "SELinux : refus"; ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep denied | cut -c1-300 | sort -u | head -n 10; fi
   elif [[ -d /sys/kernel/security/apparmor ]]; then
     a=$(journalctl -k -b --no-pager | grep 'apparmor="DENIED"' | grep -v 'snap\|lxc' | cut -c1-260)
-    if [[ -z $a ]]; then ok "AppArmor : actif, aucun refus"; else ko "AppArmor : refus"; head -n 8 <<<"$a"; fi
+    if [[ -z $a ]]; then ok "AppArmor : actif, aucun refus"; else ko "AppArmor : refus"; grep -oE 'operation="[^"]*"|profile="[^"]*"|name="[^"]*"|comm="[^"]*"' <<<"$a" | paste -d' ' - - - - | sort | uniq -c | sort -rn | head -n 20; fi
   fi
 }
 services() {
@@ -54,6 +54,10 @@ services() {
   else ufw status | grep -q '^Status: active'; t "pare-feu ufw actif" $?; ufw status; fi
   u=$(systemctl list-timers --all --no-legend --no-pager | grep -E 'dnf|apt-daily|unattended|zypper|config' ); echo "$u"
   grep -q . <<<"$u"; t "mises à jour automatiques programmées" $?
+  # Pendant une grosse mise à jour, les paquets relancent parfois un service trop vite pour systemd :
+  # sans gravité avant le redémarrage, refusé après
+  if [[ $STAGE == avant ]]; then for u in $(systemctl --failed --no-legend --plain --no-pager | awk '{ print $1 }'); do
+    [[ $(systemctl show -p Result --value "$u") == start-limit-hit ]] && { echo "  Note   $u relancé trop souvent par les paquets"; systemctl reset-failed "$u"; }; done; fi
   u=$(systemctl --failed --no-legend --plain --no-pager); if [[ -z $u ]]; then ok "aucun service en échec"; else ko "service en échec"; echo "$u"; awk '{ print $1 }' <<<"$u" | xargs systemctl status --no-pager -n 15; fi
   echo "Ports ouverts à toutes les adresses :"
   ss -Htlnp | awk '$4 !~ /^(127\.|\[::1\]|\[::ffff:127)/ { print "    " $4, $6 }' | sort -u
@@ -66,9 +70,11 @@ case $STAGE in
     sed -i '/machine-essai/d' /etc/hosts; echo "$ip machine-essai.exemple.local machine-essai" >> /etc/hosts
     [[ -d /etc/cloud ]] && echo 'manage_etc_hosts: false' > /etc/cloud/cloud.cfg.d/99-hosts.cfg
     curl -fsSL -o /usr/share/keyrings/proxmox-archive-keyring.gpg https://enterprise.proxmox.com/debian/proxmox-archive-keyring-trixie.gpg
+    echo 'grub-pc grub-pc/install_devices multiselect /dev/vda' | debconf-set-selections      # l'image vient d'un autre disque
     printf 'Types: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-no-subscription\nSigned-By: /usr/share/keyrings/proxmox-archive-keyring.gpg\n' > /etc/apt/sources.list.d/proxmox.sources
     { apt-get update && apt-get -y full-upgrade && apt-get -y install proxmox-default-kernel && apt-get -y install proxmox-ve postfix open-iscsi chrony; } > "$OUT/proxmox.log" 2>&1
-    t "Proxmox VE installé" $?; tail -n 3 "$OUT/proxmox.log"; pveversion ;;
+    t "Proxmox VE installé" $?; tail -n 3 "$OUT/proxmox.log"; pveversion || { grep -B3 -A12 -m1 'error processing' "$OUT/proxmox.log"; fail=1; }
+    rm -f /etc/apt/sources.list.d/pve-enterprise.* /etc/apt/sources.list.d/ceph.* ;;          # dépôts sur abonnement
   avant)
     command -v getenforce >/dev/null && getenforce > "$OUT/selinux"
     # Les images « cloud » d'Enterprise Linux n'ont pas toutes firewalld, présent sur une installation normale
