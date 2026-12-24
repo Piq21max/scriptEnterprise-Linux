@@ -388,7 +388,7 @@ has_gpu() {
 # key_prints URL : empreintes des clés acceptées à cette adresse. Toute autre clé est
 # refusée : un site d'éditeur piraté, ou un proxy qui ouvre le HTTPS, ne peut pas faire
 # installer un paquet falsifié. Chaque empreinte vient de deux sources (ADR-013) ;
-# outils/cles.sh signale chaque semaine les changements.
+# outils/cles.sh signale leurs changements.
 key_prints() {
   case $1 in
     https://packages.microsoft.com/keys/microsoft.asc) echo BC528686B50D79E339D3721CEB3E94ADBE1229CF ;;
@@ -2633,7 +2633,8 @@ fail2ban_check() {
     *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
     *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
     *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
-    "")            warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status"; return 0 ;;
+    "")            # réglage de l'administrateur s'il n'y a pas le fichier écrit par ces scripts
+      compgen -G '/etc/fail2ban/jail.d/config*-sshd.local' >/dev/null && warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status" ;;
   esac
   [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
 }
