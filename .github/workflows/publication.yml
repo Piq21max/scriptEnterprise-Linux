@@ -109,7 +109,7 @@ jobs:
           depot=$PWD; mkdir "$RUNNER_TEMP/publie"; cd "$RUNNER_TEMP/publie"
           for f in ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh ConfigBSD.sh SHA256SUMS; do
             curl -fsSL --proto '=https' --retry 5 --retry-delay 5 -O "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$f"
-            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publication.yml"
           done
           sha256sum -c SHA256SUMS
