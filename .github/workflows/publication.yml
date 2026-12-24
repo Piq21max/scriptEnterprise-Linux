@@ -1,7 +1,10 @@
 # Publication d'une version : étiquette « v » + version de ConfigLinux.sh, posée sur main.
-#   1. verifier : étiquette, présence sur main, empreintes, code commun, bancs de test ;
+#   1. verifier : étiquette, présence sur main, vérifications toutes réussies (vraies
+#      installations et machines virtuelles comprises), empreintes, code commun, bancs ;
 #   2. publier  : somme de contrôle, attestation signée (qui a construit quoi, depuis quel
-#      commit), puis version GitHub créée en brouillon et publiée une fois complète.
+#      commit), puis version GitHub créée en brouillon et publiée une fois complète ;
+#   3. controler : la version est téléchargée comme le ferait un utilisateur, sans droit
+#      particulier, puis comparée au dépôt, à ses sommes et à son attestation.
 # Elle est publiée comme « préversion » : la passer en version stable est une décision
 # humaine, après la validation sur machine virtuelle (docs/validation-vm.md).
 name: Publication
@@ -25,7 +28,11 @@ jobs:
   verifier:
     name: Vérifications
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read             # résultat des vérifications du commit
+      actions: read            # dernier passage de chaque workflow sur main
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,12 +43,16 @@ jobs:
           v=$(sed -n 's/^readonly SCRIPT_VERSION="\([0-9.]*\)".*/\1/p' ConfigLinux.sh)
           [[ $GITHUB_REF_NAME == "v$v" ]] || { echo "::error::Étiquette $GITHUB_REF_NAME, version du lanceur $v"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::Ce commit n'est pas sur main"; exit 1; }
+      - name: Vérifications de ce commit et de main toutes réussies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: outils/verifications.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
       - name: Empreintes, code commun et bancs de test
         run: |
           outils/commun.sh --verifier
           outils/empreintes.sh --verifier
           sudo apt-get -qq update && sudo apt-get -qq install -y mksh busybox      # shells du banc BSD
-          for b in run-tests run-tests-deb run-tests-suse run-tests-linux run-tests-bsd; do tests/$b.sh; done
+          for b in run-tests run-tests-deb run-tests-suse run-tests-linux run-tests-bsd run-tests-securite; do tests/$b.sh; done
 
   publier:
     name: Publication
@@ -78,3 +89,36 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --draft --prerelease --title "$GITHUB_REF_NAME" \
             --notes-file "$RUNNER_TEMP/notes.md" ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh ConfigBSD.sh SHA256SUMS
           gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  controler:
+    name: Contrôle de la version publiée
+    needs: publier
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      attestations: read       # lecture de l'attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fichiers publiés, sommes et attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          depot=$PWD; mkdir "$RUNNER_TEMP/publie"; cd "$RUNNER_TEMP/publie"
+          for f in ConfigLinux.sh ConfigEL.sh ConfigDEB.sh ConfigSUSE.sh ConfigBSD.sh SHA256SUMS; do
+            curl -fsSL --proto '=https' --retry 5 --retry-delay 5 -O "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$f"
+            gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publication.yml"
+          done
+          sha256sum -c SHA256SUMS
+          for f in Config*.sh; do cmp "$f" "$depot/$f"; done
+      - name: Parcours d'un utilisateur (lanceur publié, vérification seule)
+        run: sudo bash "$RUNNER_TEMP/publie/ConfigLinux.sh" --check
+      - name: Version non modifiable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" --jq .immutable) == true ]] || {
+            echo "::error::Version encore modifiable : activer « immutable releases » (outils/depot.sh), puis publier une nouvelle version"; exit 1; }

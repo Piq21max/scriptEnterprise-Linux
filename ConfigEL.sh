@@ -267,9 +267,12 @@ pm_save() {      # pm_save --setopt=clé=valeur... : enregistre des options prin
   esac
 }
 pm_enable() {    # pm_enable dépôt... : active des dépôts existants
-  local a=() r
+  local a=() r on=""
   case $PM in
-    dnf5) for r in "$@"; do a+=("$r.enabled=1"); done; run dnf config-manager setopt "${a[@]}" ;;
+    dnf5)          # dnf5 note chaque réglage dans un fichier à part, même s'il ne change rien
+      (( DRY_RUN )) || on=$(dnf -q repolist --enabled 2>/dev/null | awk '{ print $1 }')
+      for r in "$@"; do grep -qxF -- "$r" <<<"$on" || a+=("$r.enabled=1"); done
+      (( ${#a[@]} == 0 )) || run dnf config-manager setopt "${a[@]}" ;;
     dnf)  run dnf config-manager --set-enabled "$@" ;;
     yum)  run yum_config_manager --enable "$@" ;;
   esac
@@ -1949,13 +1952,20 @@ app_reseau() {
   else p+=(wireshark-cli); fi
   pkg_install "${p[@]}"
 }
+# ssh_ports : ports où sshd écoute, et celui de la session en cours.
+ssh_ports() {
+  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
+    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+}
 # Fail2ban : protection SSH (règle sshd activée dans un fichier dédié, non écrasé).
 app_fail2ban() {
+  local ports; ports=$(ssh_ports | paste -sd, -)       # sans cela, seul le port 22 serait bloqué
   pkg_install fail2ban
   if (( DRY_RUN )) || installed fail2ban-server || installed fail2ban; then
     [[ -f /etc/fail2ban/jail.d/configel-sshd.local ]] || write_file /etc/fail2ban/jail.d/configel-sshd.local "# Généré par ConfigEL.sh
 [sshd]
-enabled = true" 644
+enabled = true
+port = ${ports:-ssh}" 644
     svc_enable fail2ban
   fi
 }
@@ -2603,10 +2613,27 @@ do_guest_tools() {
   return 0
 }
 
+# fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
+# annonce des adresses « bannies », mais ne bloque rien : à signaler.
+fail2ban_check() {
+  local i action="" besoin=""
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active -q fail2ban 2>/dev/null || return 0
+  for i in 1 2 3 4 5; do action=$(fail2ban-client get sshd actions 2>/dev/null) && break; sleep 2; done
+  case $action in
+    *firewallcmd*) firewall-cmd --state >/dev/null 2>&1 || besoin="un pare-feu firewalld actif" ;;
+    *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
+    *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
+    *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
+    "")            warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status"; return 0 ;;
+  esac
+  [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
+}
 # do_checks : contrôles de base (SELinux, pare-feu, heure), signalés dans le bilan,
 # sans rien modifier. SELinux : les refus (AVC) apparus pendant l'exécution sont
 # comptés dans le journal d'audit, à partir de sa taille au démarrage (AUDIT_START).
 do_checks() {
+  fail2ban_check
   local s n progs
   if (( ${#SVC_DEFERRED[@]} )); then
     note "systemd inactif (chroot, kickstart, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."

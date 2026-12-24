@@ -41,11 +41,14 @@ protection() {      # SELinux ou AppArmor : toujours actif, aucun refus
     if [[ -z $a ]]; then ok "SELinux : aucun refus"; else ko "SELinux : refus"; ausearch -m AVC,USER_AVC -ts boot 2>/dev/null | grep denied | cut -c1-300 | sort -u | head -n 10; fi
   elif [[ -d /sys/kernel/security/apparmor ]]; then
     a=$(journalctl -k -b --no-pager | grep 'apparmor="DENIED"' | grep -v 'snap\|lxc' | cut -c1-260)
+    # Défauts connus de profils fournis par la distribution, sans lien avec les scripts
+    [[ $ID == ubuntu ]] && a=$(grep -vE ' profile="(who|systemd-detect-virt)"' <<<"$a")
+    pve && a=$(grep -vE 'profile="/usr/sbin/chronyd" name="/run/systemd/resolve/' <<<"$a")
     if [[ -z $a ]]; then ok "AppArmor : actif, aucun refus"; else ko "AppArmor : refus"; grep -oE 'operation="[^"]*"|profile="[^"]*"|name="[^"]*"|comm="[^"]*"' <<<"$a" | paste -d' ' - - - - | sort | uniq -c | sort -rn | head -n 20; fi
   fi
 }
 services() {
-  local u l=(fail2ban); pve || l+=(netdata cockpit.socket)
+  local u l=(fail2ban qemu-guest-agent); pve || l+=(netdata cockpit.socket)
   for u in "${l[@]}"; do systemctl is-active -q "$u"; t "service $u actif" $?; done
   if pve; then for u in pve-cluster pvedaemon pveproxy; do systemctl is-active -q "$u"; t "service $u actif" $?; done
     for u in cockpit ufw docker-ce; do ! dpkg-query -W -f='${Status}' "$u" 2>/dev/null | grep -q 'install ok installed'; t "Proxmox : $u non installé" $?; done
@@ -87,7 +90,8 @@ case $STAGE in
     grep -E 'Clé refusée|GPG check FAILED|non ajouté' "$OUT/installation.log" && ko "clé ou signature refusée"
     services; protection
     etat "$OUT/etat2"; lance relance "${OPT[@]}"; etat "$OUT/etat3"
-    if cmp -s "$OUT/etat2" "$OUT/etat3"; then ok "une relance ne change rien"; else ko "la relance a modifié le système"; diff "$OUT/etat2" "$OUT/etat3" | head -n 30; fi
+    if cmp -s "$OUT/etat2" "$OUT/etat3"; then ok "une relance ne change rien"; else ko "la relance a modifié le système"; diff "$OUT/etat2" "$OUT/etat3" | head -n 30
+      diff "$OUT/etat2" "$OUT/etat3" | awk '/^> .* \/etc\// { print $3 }' | head -n 5 | xargs -r tail -n 20; fi
     droits=$(stat -c '%a' /var/log/config*/* 2>/dev/null | sort -u | tr '\n' ' ')
     if [[ $droits == "600 " ]]; then ok "journaux lisibles par root seulement"; else ko "droits des journaux : $droits"; fi ;;
   apres)

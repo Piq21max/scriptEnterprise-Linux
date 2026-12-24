@@ -1,6 +1,7 @@
-# Dependabot : propose chaque semaine une demande de fusion quand une action
-# GitHub utilisée par les workflows (checkout, codeql-action...) a une nouvelle
-# version. Le script lui-même n'a pas de dépendance à suivre.
+# Dependabot : propose chaque semaine une demande de fusion quand une action GitHub, une
+# image de base ou un outil de contrôle a une nouvelle version. Délai de sept jours : une
+# version piégée est en général découverte et retirée avant. Les correctifs de sécurité
+# n'attendent pas. Les scripts eux-mêmes n'ont pas de dépendance à suivre.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,6 +9,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "CI"
     groups:
@@ -19,8 +22,20 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "Conteneurs"
     groups:
       images-de-base:
         patterns: ["*"]
+  # Outils de contrôle de la chaîne (zizmor), avec leur somme de contrôle
+  - package-ecosystem: pip
+    directory: /.github/outils
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "Outils"

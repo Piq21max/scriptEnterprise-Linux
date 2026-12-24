@@ -31,6 +31,7 @@ jobs:
       matrix:
         modele: [alpine, debian, ubi]
     env:
+      MODELE: ${{ matrix.modele }}
       GRYPE: anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,14 +39,14 @@ jobs:
           persist-credentials: false
 
       - name: Construction et essai
-        run: tests/conteneurs.sh "${{ matrix.modele }}"
+        run: tests/conteneurs.sh "$MODELE"
 
       # L'image est exportée : l'analyseur n'a pas accès au service Docker de l'hôte.
       # --only-fixed : n'échoue que pour une faille grave dont le correctif existe.
       - name: Recherche de failles (Grype)
         run: |
           mkdir -p "$RUNNER_TEMP/scan"
-          docker save "modele-${{ matrix.modele }}:essai" -o "$RUNNER_TEMP/scan/image.tar"
+          docker save "modele-$MODELE:essai" -o "$RUNNER_TEMP/scan/image.tar"
           chmod -R a+rX "$RUNNER_TEMP/scan"
           docker pull -q "$GRYPE"; docker inspect -f '{{index .RepoDigests 0}}' "$GRYPE"
           docker run --rm --cap-drop ALL --security-opt no-new-privileges -v "$RUNNER_TEMP/scan:/scan:ro" \

@@ -66,12 +66,10 @@ jobs:
           IMAGE: ${{ matrix.image }}
           EXPECT: ${{ matrix.expect }}
           PM: ${{ matrix.pm }}
-          EXTRA: ${{ matrix.extra }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          # shellcheck disable=SC2086  # EXTRA : options supplémentaires, découpage voulu
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
-            bash /src/tests/real-system.sh installation "$EXPECT" "$PM" /out $EXTRA
+            bash /src/tests/real-system.sh installation "$EXPECT" "$PM" /out
 
       - name: Résumé
         if: always()

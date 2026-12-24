@@ -1239,12 +1239,19 @@ app_reseau() {
   [[ $PROFILE == desktop ]] && p+=(wireshark-ui-qt)
   pkg_install "${p[@]}"
 }
+# ssh_ports : ports où sshd écoute, et celui de la session en cours.
+ssh_ports() {
+  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
+    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+}
 app_fail2ban() {
+  local ports; ports=$(ssh_ports | paste -sd, -)       # sans cela, seul le port 22 serait bloqué
   pkg_install fail2ban
   if (( DRY_RUN )) || installed fail2ban; then
     [[ -f /etc/fail2ban/jail.d/configsuse-sshd.local ]] || write_file /etc/fail2ban/jail.d/configsuse-sshd.local "# Généré par ConfigSUSE.sh
 [sshd]
 enabled = true
+port = ${ports:-ssh}
 backend = systemd" 644
     svc_enable fail2ban
   fi
@@ -1433,7 +1440,7 @@ do_firewall() {
   if (( ! DRY_RUN )) && ! command -v firewall-offline-cmd >/dev/null 2>&1; then warn "firewalld absent : pare-feu non activé."; return 0; fi
   if systemctl is-active -q firewalld 2>/dev/null; then info "firewalld est déjà actif."; return 0; fi
   local port ports=()
-  mapfile -t ports < <( { sshd -T 2>/dev/null | awk '$1 == "port" {print $2}'; [[ -n $SSH_CONNECTION ]] && awk '{print $4}' <<<"$SSH_CONNECTION"; } | sort -u)
+  mapfile -t ports < <(ssh_ports)
   (( ${#ports[@]} )) || ports=(22)
   for port in "${ports[@]}"; do run firewall-offline-cmd --add-port="$port/tcp" || { warn "SSH non autorisé : pare-feu laissé inactif."; return 0; }; done
   svc_enable firewalld
@@ -1588,8 +1595,25 @@ ProxyType=2" && { ok=1; info "KDE : proxy automatique par défaut (/etc/xdg/kios
   (( ok )) || warn "Ni GNOME (dconf) ni KDE détecté : PAC non configuré."
 }
 
+# fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
+# annonce des adresses « bannies », mais ne bloque rien : à signaler.
+fail2ban_check() {
+  local i action="" besoin=""
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active -q fail2ban 2>/dev/null || return 0
+  for i in 1 2 3 4 5; do action=$(fail2ban-client get sshd actions 2>/dev/null) && break; sleep 2; done
+  case $action in
+    *firewallcmd*) firewall-cmd --state >/dev/null 2>&1 || besoin="un pare-feu firewalld actif" ;;
+    *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
+    *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
+    *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
+    "")            warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status"; return 0 ;;
+  esac
+  [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
+}
 # do_checks : contrôles de base, sans rien modifier.
 do_checks() {
+  fail2ban_check
   local s n
   (( ${#SVC_DEFERRED[@]} )) && note "systemd inactif (chroot, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
   (( ${#SVC_MANUAL[@]} )) && note "systemctl absent : services à activer à la main : ${SVC_MANUAL[*]}."

@@ -16,6 +16,8 @@ Chaque fichier consigne une décision structurante : son contexte, les options e
 | [010](ADR-010-perimetre-des-systemes.md) | Périmètre : hyperviseurs, systèmes cloud et conteneurs | Accepté |
 | [011](ADR-011-lanceur.md) | Un lanceur unique, vérifié par empreinte | Accepté |
 | [012](ADR-012-bsd.md) | Un script séparé pour les BSD, en « sh » | Accepté |
+| [013](ADR-013-cles-des-editeurs.md) | Les clés des éditeurs sont vérifiées avant d'être acceptées | Accepté |
+| [014](ADR-014-securite-du-depot.md) | Sécurité du dépôt et essais sur de vraies machines | Accepté |
 
 Vue d'ensemble et évaluation : [architecture.md](../architecture.md).
 

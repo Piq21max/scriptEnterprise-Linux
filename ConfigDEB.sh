@@ -278,38 +278,61 @@ url_ok() {
   rm -rf -- "$t"; return "$rc"
 }
 # official_src : dépôt officiel de la distribution tel qu'il est configuré : OFF_URI,
-# OFF_SIGNED (clé, format deb822) et OFF_COMPS (composants), formats .list et .sources.
+# OFF_SIGNED (clé) et OFF_COMPS (composants), formats .list et .sources.
+# Beaucoup d'autres dépôts ont « debian » dans leur adresse (Proxmox, Docker...) : prendre leur
+# clé pour celle de Debian rend apt inutilisable. L'officiel a un composant « main » et la clé
+# de la distribution, ou aucune ; à défaut (miroir interne signé), le premier qui a « main ».
 official_src() {
   OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
-  local f line re u s c k
+  local f line re u s c k off i ref="" luris=() lcomps=() lkeys=()
   re="^deb[[:space:]]+(\\[[^]]*\\][[:space:]]+)?([^[:space:]]+)[[:space:]]+${CODENAME}[[:space:]]+(.*)\$"
   for f in "$APT_DIR/sources.list" "$APT_DIR"/sources.list.d/*.list; do
-    [[ -r $f && $f != *configdeb-* ]] || continue
+    [[ -r $f && ${f##*/} != configdeb-* ]] || continue
     while IFS= read -r line || [[ -n $line ]]; do
       [[ $line =~ $re ]] || continue
       k=${BASH_REMATCH[1]}; u=${BASH_REMATCH[2]}; c=${BASH_REMATCH[3]%%#*}
       [[ $u == *debian* || $u == *ubuntu* ]] || continue
-      [[ -n $OFF_URI ]] || OFF_URI=$u
-      OFF_COMPS+=" $c"
-      if [[ $k == *signed-by=* ]]; then k=${k#*signed-by=}; OFF_SIGNED=${k%%[] ]*}; fi
+      if [[ $k == *signed-by=* ]]; then k=${k#*signed-by=}; k=${k%%[] ]*}; else k=""; fi
+      luris+=("$u"); lcomps+=("$c"); lkeys+=("$k")
     done < "$f"
   done
   for f in "$APT_DIR"/sources.list.d/*.sources; do
     [[ -r $f ]] || continue
-    u=""; s=""; c=""; k=""
-    while IFS= read -r line || [[ -n $line ]]; do
+    u=""; s=""; c=""; k=""; off=""
+    while IFS= read -r line; do
       case $line in
         URIs:*) u=${line#URIs:} ;; Suites:*) s=${line#Suites:} ;;
         Components:*) c=${line#Components:} ;; Signed-By:*) k=${line#Signed-By:} ;;
-        "") u=""; s=""; c=""; k="" ;;
+        Enabled:*[Nn]o*|Enabled:*[Ff]alse*) off=1 ;;
+        "")                                       # fin d'un bloc
+          if [[ -z $off && " $s " == *" $CODENAME "* && -n $c && $u =~ (debian|ubuntu) ]]; then
+            read -r u _ <<<"$u"; read -r k _ <<<"$k"
+            luris+=("$u"); lcomps+=("$c"); lkeys+=("$k")
+          fi
+          u=""; s=""; c=""; k=""; off="" ;;
       esac
-      if [[ " $s " == *" $CODENAME "* && -n $u && -n $c && $u =~ (debian|ubuntu) ]]; then
-        read -r u _ <<<"$u"
-        [[ -n $OFF_URI ]] || OFF_URI=$u
-        OFF_COMPS+=" $c"; [[ $k == *\ /* ]] && OFF_SIGNED=${k// /}
-      fi
-    done < "$f"
+    done < <(cat "$f"; echo; echo)
   done
+  for i in "${!luris[@]}"; do
+    [[ " ${lcomps[i]} " == *" main "* ]] || continue
+    if [[ -z ${lkeys[i]} || ${lkeys[i]##*/} == @(debian|ubuntu)-archive-* ]]; then ref=$i; break; fi
+    ref=${ref:-$i}
+  done
+  [[ -n $ref ]] || return 0
+  OFF_URI=${luris[ref]}; [[ ${lkeys[ref]} != /* ]] || OFF_SIGNED=${lkeys[ref]}
+  for i in "${!luris[@]}"; do
+    [[ ${luris[i]%/} == "${OFF_URI%/}" || ( ${lkeys[i]} == "${lkeys[ref]}" && " ${lcomps[i]} " == *" main "* ) ]] && OFF_COMPS+=" ${lcomps[i]}"
+  done
+  return 0
+}
+# sources_ok FICHIER : apt lit-il encore ses dépôts après l'ajout de ce fichier ? Sinon il est
+# retiré : une seule contradiction, comme deux clés pour une adresse, bloque tout apt.
+sources_ok() {
+  (( DRY_RUN )) && return 0
+  local out; out=$(LC_ALL=C apt-cache policy 2>&1 >/dev/null | grep -m1 '^E:') || return 0
+  mv -f "$1" "$1.disabled"
+  warn "Dépôt ${1##*/} retiré : apt ne pouvait plus lire ses dépôts ($out)."
+  return 1
 }
 # ---- Clés de signature des éditeurs --------------------------------------------
 # key_prints URL : empreintes des clés acceptées à cette adresse. Toute autre clé est
@@ -437,7 +460,7 @@ repo_check() {
   for i in 1 2; do
     out=$(LC_ALL=C "${APT[@]}" update -o Dir::Etc::sourcelist="$1" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 2>&1)
     cause=$(grep -A1 -m1 -E '^(E:|Err:|W: (Failed|GPG error|An error))' <<<"$out" | tr '\n' ' ' | cut -c1-300)
-    [[ -z $cause ]] && return 0
+    [[ -z $cause ]] && { sources_ok "$1"; return; }
     (( i == 1 )) && sleep 5                         # panne passagère : second essai
   done
   warn "Dépôt inutilisable pour $REL, désactivé : $1.disabled. Cause : $cause"
@@ -1507,14 +1530,24 @@ app_reseau() {
   if [[ $PROFILE == desktop ]]; then p+=(wireshark); else p+=(tshark); fi
   pkg_install "${p[@]}"
 }
+# ssh_ports : ports où sshd écoute, et celui de la session en cours.
+ssh_ports() {
+  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
+    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+}
 # Fail2ban : protection SSH. Sans rsyslog (Debian 12 et suivantes), lecture du journal systemd.
 app_fail2ban() {
-  local b=""
+  local ports; ports=$(ssh_ports | paste -sd, -)       # sans cela, seul le port 22 serait bloqué
+  local b="" outil
   if [[ $FAMILY == debian ]] && (( VER >= 12 )); then b=$'\nbackend = systemd'; pkg_install fail2ban python3-systemd; else pkg_install fail2ban; fi
+  # Le paquet n'impose pas l'outil de pare-feu qu'il appelle : sans lui, rien n'est bloqué
+  outil=$(cat /etc/fail2ban/jail.conf /etc/fail2ban/jail.d/*.conf 2>/dev/null | sed -nE 's/^banaction *= *(nftables|iptables).*/\1/p' | tail -n 1)
+  if (( DRY_RUN )) || [[ -n $outil ]]; then pkg_install "${outil:-nftables}"; fi
   if (( DRY_RUN )) || installed fail2ban; then
     [[ -f /etc/fail2ban/jail.d/configdeb-sshd.local ]] || write_file /etc/fail2ban/jail.d/configdeb-sshd.local "# Généré par ConfigDEB.sh
 [sshd]
-enabled = true$b" 644
+enabled = true
+port = ${ports:-ssh}$b" 644
     svc_enable fail2ban
   fi
 }
@@ -1774,7 +1807,7 @@ do_components() {
         url_ok "http://deb.debian.org/debian-security/dists/$sec/Release" && txt+="deb ${opt}http://deb.debian.org/debian-security $sec$lack"$'\n'
       fi
       write_file "$f" "# Généré par ConfigDEB.sh
-${txt%$'\n'}" 644
+${txt%$'\n'}" 644 && sources_ok "$f"
     fi
   fi
   if (( BACKPORTS )); then
@@ -1855,7 +1888,7 @@ do_firewall() {
   if (( ! DRY_RUN )) && ! command -v ufw >/dev/null 2>&1; then warn "ufw absent : pare-feu non activé."; return 0; fi
   if (( IS_CONTAINER )); then note "Conteneur : pare-feu non activé (celui de l'hôte s'applique)."; return 0; fi
   local port ports=()
-  mapfile -t ports < <( { sshd -T 2>/dev/null | awk '$1 == "port" {print $2}'; [[ -n $SSH_CONNECTION ]] && awk '{print $4}' <<<"$SSH_CONNECTION"; } | sort -u)
+  mapfile -t ports < <(ssh_ports)
   (( ${#ports[@]} )) || ports=(22)
   for port in "${ports[@]}"; do run ufw allow "$port/tcp" || { warn "SSH non autorisé : pare-feu laissé inactif."; return 0; }; done
   run ufw --force enable
@@ -2028,8 +2061,25 @@ ProxyType=2" && { ok=1; info "KDE : proxy automatique par défaut (/etc/xdg/kios
   (( ok )) || warn "Ni GNOME (dconf) ni KDE détecté : PAC non configuré."
 }
 
+# fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
+# annonce des adresses « bannies », mais ne bloque rien : à signaler.
+fail2ban_check() {
+  local i action="" besoin=""
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active -q fail2ban 2>/dev/null || return 0
+  for i in 1 2 3 4 5; do action=$(fail2ban-client get sshd actions 2>/dev/null) && break; sleep 2; done
+  case $action in
+    *firewallcmd*) firewall-cmd --state >/dev/null 2>&1 || besoin="un pare-feu firewalld actif" ;;
+    *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
+    *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
+    *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
+    "")            warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status"; return 0 ;;
+  esac
+  [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
+}
 # do_checks : contrôles de base, sans rien modifier.
 do_checks() {
+  fail2ban_check
   local s n
   (( ${#SVC_DEFERRED[@]} )) && note "systemd inactif (chroot, preseed, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
   (( ${#SVC_MANUAL[@]} )) && note "Sans systemd, ces services dépendent du script de démarrage de leur paquet : ${SVC_MANUAL[*]}."
@@ -2037,7 +2087,10 @@ do_checks() {
     read -r s < /sys/module/apparmor/parameters/enabled
     [[ $s == Y ]] || note "AppArmor est inactif : l'activer est recommandé."
     if (( ! DRY_RUN && ! IS_CONTAINER )) && systemd_running; then
+      # Ubuntu 25.10 et suivantes : les profils de « who » et de systemd-detect-virt fournis par
+      # Ubuntu refusent des accès normaux (Launchpad 2152801 et 2121248), sans lien avec ce script
       s=$(journalctl -k --since "$STARTED" 2>/dev/null | grep 'apparmor="DENIED"')
+      [[ $FAMILY == ubuntu ]] && (( VER >= 2510 )) && s=$(grep -vE ' profile="(who|systemd-detect-virt)"' <<<"$s")
       if [[ -n $s ]]; then
         n=$(grep -c . <<<"$s")
         s=$(grep -o ' profile="[^"]*"' <<<"$s" | sort -u | sed 's/.*="//; s/"//' | paste -sd' ')

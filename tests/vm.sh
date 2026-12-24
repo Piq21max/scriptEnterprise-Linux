@@ -49,8 +49,8 @@ printf 'instance-id: essai\nlocal-hostname: machine-essai\n' > meta-data
 cat > network <<'EOF'
 version: 2
 ethernets:
-  admin: {match: {macaddress: "52:54:00:00:00:01"}, dhcp4: true}
-  autre: {match: {macaddress: "52:54:00:00:00:02"}, dhcp4: true}
+  enp0s2: {match: {macaddress: "52:54:00:00:00:01"}, dhcp4: true}
+  enp0s3: {match: {macaddress: "52:54:00:00:00:02"}, dhcp4: true}
 EOF
 cloud-localds -N network seed.iso user-data meta-data || arret "cloud-localds"
 qemu-img create -q -f qcow2 -F qcow2 -b "$f" disque.qcow2 40G || arret "qemu-img"
@@ -103,7 +103,8 @@ dehors() {     # dehors LIBELLÉ : contrôles depuis l'extérieur
     if curl -q -sS --max-time 6 -o /dev/null http://127.0.0.1:1992/ 2>/dev/null; then ko "Netdata répond à un autre réseau"; else ok "Netdata fermé aux autres réseaux"; fi
   fi
   if ssh "${S[@]}" -p 2202 essai@127.0.0.1 true; then ok "SSH ouvert depuis l'autre réseau"; else ko "SSH coupé depuis l'autre réseau"; fi
-  if [[ $(timeout 10 socat -t5 - UNIX-CONNECT:agent.sock <<<'{"execute":"guest-ping"}') == *return* ]]; then ok "agent QEMU : répond à l'hyperviseur"; else ko "agent QEMU muet"; fi
+  # La liaison reste ouverte le temps de la réponse : qemu la perd si elle se ferme trop tôt
+  if [[ $({ echo '{"execute":"guest-ping"}'; sleep 4; } | timeout 10 socat - UNIX-CONNECT:agent.sock) == *return* ]]; then ok "agent QEMU : répond à l'hyperviseur"; else ko "agent QEMU muet"; fi
 }
 dehors "avant redémarrage"
 redemarre

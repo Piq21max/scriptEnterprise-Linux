@@ -48,12 +48,10 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           EXPECT: ${{ matrix.name }}
-          EXTRA: ${{ matrix.extra }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
-          # shellcheck disable=SC2086  # EXTRA : options supplémentaires, découpage voulu
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
-            bash /src/tests/real-suse.sh "$EXPECT" /out $EXTRA
+            bash /src/tests/real-suse.sh "$EXPECT" /out
 
       - name: Résumé
         if: always()

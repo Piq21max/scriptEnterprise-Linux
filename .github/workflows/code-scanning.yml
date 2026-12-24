@@ -20,10 +20,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: code-scanning-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 jobs:
   shellcheck:
     name: ShellCheck vers Code scanning
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write     # envoi des résultats à Code scanning
@@ -68,10 +73,11 @@ jobs:
     name: CodeQL (workflows GitHub Actions)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      security-events: write
+      actions: read              # lecture des workflows par CodeQL
+      security-events: write     # envoi des résultats à Code scanning
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

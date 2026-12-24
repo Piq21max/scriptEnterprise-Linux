@@ -25,6 +25,9 @@ bash "$SCRIPT" --yes --no-upgrade --profile desktop --no-flatpak "$@" >"$OUT/rel
 grep -q "^  Système .*($EXPECT, " "$OUT/installation.log" || fail+=("système attendu « $EXPECT » non reconnu")
 errs=$(grep -hE 'ConfigSUSE\.sh: (line|ligne) [0-9]+|unbound variable' "$OUT"/*.log | sort -u | head -n 10)
 [[ -z $errs ]] || fail+=("erreurs bash : $errs")
+# Clé d'éditeur refusée ou signature non reconnue : jamais admis, même en simple avertissement
+cles=$(grep -hE 'Clé (refusée|introuvable)|sa clé n.a pas pu|GPG check FAILED|not signed|NOKEY|NO_PUBKEY|BADSIG|Signature verification failed|signature is not available' "$OUT"/*.log | cut -c1-250 | sort -u | head -n 10)
+[[ -z $cles ]] || fail+=("clé ou signature refusée : $cles")
 ref=$(zypper --non-interactive refresh 2>&1) || fail+=("zypper refresh : $(tail -n 4 <<<"$ref" | tr '\n' ' ')")
 bad=$(grep -lE '^gpgcheck *= *0' /etc/zypp/repos.d/{grafana,netdata,vscode,google-chrome,microsoft-edge,brave-browser,packman,gh-cli}.repo 2>/dev/null)
 [[ -z $bad ]] || fail+=("dépôt sans contrôle de signature : $bad")

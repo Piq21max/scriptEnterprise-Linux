@@ -121,15 +121,15 @@ Le script est découpé en seize sections numérotées, annoncées en tête de f
 
 - Couverture large et vérifiée : 15 systèmes réels en CI (Amazon Linux 2023, Rocky, Alma, Oracle Linux 8 à 10, CentOS Stream 9 et 10, CentOS 7, Fedora 44 et 45), plus 121 contrôles simulés (dont l'absence de toute modification en mode `-n`).
 - Comportement prévisible : simulation sans root, relance sans effet de bord, code retour exploitable par Ansible ou un ordonnanceur.
-- Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés, consoles web restreintes par `--admin-source`, journal en `600`.
+- Sécurité : aucune réduction de SELinux, pas de `curl | bash`, dépôts signés et clés contrôlées ([ADR-013](adr/ADR-013-cles-des-editeurs.md)), consoles web restreintes par `--admin-source`, journal en `600`.
 
 **Risques et limites**
 
 | Risque | Impact | Atténuation actuelle | Piste |
 |---|---|---|---|
 | Fichier d'environ 2 700 lignes | Relecture longue, conflits de fusion | Sections numérotées, une fonction par application, tests | Découpage seulement si le script dépasse ~3 000 lignes ([ADR-001](adr/ADR-001-script-unique.md)) |
-| Conteneurs sans systemd, pare-feu ni hyperviseur | Services, ports et outils invité vérifiés seulement par les simulateurs | Banc simulé dédié (pare-feu hors ligne, VM, conteneur) | Test en vraie VM (runner avec KVM ou Vagrant) |
+| Conteneurs sans systemd, pare-feu ni hyperviseur | Services, ports et outils invité non vus dans ces essais | Neuf machines virtuelles, dont quatre de la famille Red Hat ([ADR-014](adr/ADR-014-securite-du-depot.md)) | Poste de travail avec bureau |
 | RHEL non testable en CI | Chemins `subscription-manager` vérifiés seulement en simulation | Cas simulés RHEL 7 à 10 | Test sur une VM RHEL de développement (abonnement gratuit) |
-| Dérive des dépôts tiers (URL, clés) | Échec d'une application | Exécutions hebdomadaires sur systèmes réels ; dépôt injoignable désactivé automatiquement | — |
+| Dérive des dépôts tiers (URL, clés) | Échec d'une application | Exécutions hebdomadaires sur systèmes réels ; clés comparées deux fois par semaine ; dépôt injoignable désactivé automatiquement | — |
 | Mot de passe du proxy visible dans `ps` pour `subscription-manager` | Exposition locale, RHEL derrière un proxy authentifié seulement | Documenté (README, SECURITY) | Suivre l'évolution de `subscription-manager` |
 | ShellCheck 0.11 alors que la 0.12 est publiée | Nouvelles règles non appliquées | Version figée et vérifiée | Passer à 0.12 en relevant sa somme publiée ([ADR-006](adr/ADR-006-chaine-ci.md)) |

@@ -81,6 +81,9 @@ sys=$(grep -m1 '^  Système ' "$LOG" | sed 's/^  Système *//')
 # qui citent /var/tmp/rpm-tmp.* et dépendent du conteneur)
 errs=$(grep -E 'ConfigEL\.sh: (line|ligne) [0-9]+|readonly variable|unbound variable' "$LOG")
 [[ -z $errs ]] || fail+=("erreurs bash dans la sortie")
+# Clé d'éditeur refusée ou signature non reconnue : jamais admis, même en simple avertissement
+cles=$(grep -hE 'Clé (refusée|introuvable)|sa clé n.a pas pu|GPG check FAILED|not signed|NOKEY|NO_PUBKEY|BADSIG|Signature verification failed|signature is not available' "$LOG" | cut -c1-250 | sort -u | head -n 10)
+[[ -z $cles ]] || fail+=("clé ou signature refusée : $cles")
 # Cohérence : un dépôt que le script déclare absent ne doit pas être connu de yum / dnf
 known=$(repo_ids)
 while read -r -a absent; do

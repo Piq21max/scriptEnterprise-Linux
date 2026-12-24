@@ -573,3 +573,23 @@ flathub_add() {
   sed -n 's/^GPGKey=//p' "$t" | base64 -d > "$k" 2>/dev/null
   key_verify "$k" "$u" "$v" && run flatpak remote-add --if-not-exists --from flathub "$t"
 }
+
+ssh_ports() {
+  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
+    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+}
+
+fail2ban_check() {
+  local i action="" besoin=""
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active -q fail2ban 2>/dev/null || return 0
+  for i in 1 2 3 4 5; do action=$(fail2ban-client get sshd actions 2>/dev/null) && break; sleep 2; done
+  case $action in
+    *firewallcmd*) firewall-cmd --state >/dev/null 2>&1 || besoin="un pare-feu firewalld actif" ;;
+    *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
+    *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
+    *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
+    "")            warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status"; return 0 ;;
+  esac
+  [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
+}

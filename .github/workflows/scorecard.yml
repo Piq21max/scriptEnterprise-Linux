@@ -1,0 +1,47 @@
+# OpenSSF Scorecard : note de sécurité du dépôt lui-même, chaque semaine et à chaque changement
+# des règles de protection. Échec si un critère qui dépend de nous n'a pas la note maximale.
+# Les critères liés à la taille de l'équipe (relecture par une autre personne, plusieurs
+# organisations, label) sont affichés sans faire échouer. Rien n'est publié à l'extérieur.
+name: Note de sécurité du dépôt
+
+on:
+  push:
+    branches: [main]
+  branch_protection_rule:
+  schedule:
+    - cron: "53 5 * * 2"     # chaque mardi à 05:53 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scorecard-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  scorecard:
+    name: OpenSSF Scorecard
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read              # état des workflows (critères CI-Tests et Token-Permissions)
+      checks: read               # résultat des vérifications (critères CI-Tests et SAST)
+      issues: read               # activité du projet (critère Maintained)
+      pull-requests: read        # demandes de fusion (critère Code-Review)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: scorecard.json
+          results_format: json
+          publish_results: false
+      - name: Critères exigés
+        run: |
+          exiges='["Binary-Artifacts","Dangerous-Workflow","Dependency-Update-Tool","Pinned-Dependencies","SAST","Security-Policy","Token-Permissions","Vulnerabilities"]'
+          jq -r '"Note globale : \(.score)/10", (.checks | sort_by(.score)[] | "  \(.score)\t\(.name) : \(.reason)")' scorecard.json | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r --argjson e "$exiges" '.checks[] | select(.name as $n | $e | index($n)) | select(.score < 10) | "::error::\(.name) : \(.score)/10, \(.reason)", (.details // [] | .[:10][] | "    " + .)' scorecard.json | tee manque
+          [ ! -s manque ]
