@@ -1595,6 +1595,14 @@ ProxyType=2" && { ok=1; info "KDE : proxy automatique par défaut (/etc/xdg/kios
   (( ok )) || warn "Ni GNOME (dconf) ni KDE détecté : PAC non configuré."
 }
 
+# cockpit_check : la console est démarrée à la demande ; « actif » ne prouve pas qu'elle répond.
+cockpit_check() {
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  systemctl is-active -q cockpit.socket 2>/dev/null || return 0
+  [[ $(systemctl show -p Listen --value cockpit.socket 2>/dev/null) == *9090* ]] || return 0      # port changé par l'administrateur
+  curl -q -fsS --noproxy '*' --max-time 20 -o /dev/null http://127.0.0.1:9090/ping 2>/dev/null ||
+    warn "Cockpit est installé mais ne répond pas. Diagnostic : journalctl -u 'cockpit*'"
+}
 # fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
 # annonce des adresses « bannies », mais ne bloque rien : à signaler.
 fail2ban_check() {
@@ -1613,7 +1621,7 @@ fail2ban_check() {
 }
 # do_checks : contrôles de base, sans rien modifier.
 do_checks() {
-  fail2ban_check
+  cockpit_check; fail2ban_check
   local s n
   (( ${#SVC_DEFERRED[@]} )) && note "systemd inactif (chroot, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
   (( ${#SVC_MANUAL[@]} )) && note "systemctl absent : services à activer à la main : ${SVC_MANUAL[*]}."

@@ -593,3 +593,11 @@ fail2ban_check() {
   esac
   [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
 }
+
+cockpit_check() {
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  systemctl is-active -q cockpit.socket 2>/dev/null || return 0
+  [[ $(systemctl show -p Listen --value cockpit.socket 2>/dev/null) == *9090* ]] || return 0      # port changé par l'administrateur
+  curl -q -fsS --noproxy '*' --max-time 20 -o /dev/null http://127.0.0.1:9090/ping 2>/dev/null ||
+    warn "Cockpit est installé mais ne répond pas. Diagnostic : journalctl -u 'cockpit*'"
+}

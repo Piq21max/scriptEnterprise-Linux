@@ -38,6 +38,7 @@ Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.
 
 ### Corrigé
 - `ConfigDEB.sh` rendait `apt` inutilisable sur Proxmox VE 9 : la clé de Proxmox était prise pour celle de Debian. Une déclaration de dépôt qui bloque `apt` est maintenant retirée aussitôt.
+- Cockpit ne démarrait pas sur Amazon Linux 2023 : le module `systemd` manquait dans `/etc/nsswitch.conf`. Le bilan signale désormais un Cockpit qui ne répond pas, quel que soit le système.
 - Une relance ne réécrit plus les fichiers identiques et n'en garde plus de copie inutile.
 - `/usr/sbin` et `/sbin` ajoutés au chemin : `su` sans tiret les oublie sur Debian.
 - `ConfigEL.sh` acceptait XCP-ng et XenServer comme des dérivés de CentOS : désormais refusés.

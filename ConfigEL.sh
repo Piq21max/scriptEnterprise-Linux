@@ -2613,6 +2613,14 @@ do_guest_tools() {
   return 0
 }
 
+# cockpit_check : la console est démarrée à la demande ; « actif » ne prouve pas qu'elle répond.
+cockpit_check() {
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  systemctl is-active -q cockpit.socket 2>/dev/null || return 0
+  [[ $(systemctl show -p Listen --value cockpit.socket 2>/dev/null) == *9090* ]] || return 0      # port changé par l'administrateur
+  curl -q -fsS --noproxy '*' --max-time 20 -o /dev/null http://127.0.0.1:9090/ping 2>/dev/null ||
+    warn "Cockpit est installé mais ne répond pas. Diagnostic : journalctl -u 'cockpit*'"
+}
 # fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
 # annonce des adresses « bannies », mais ne bloque rien : à signaler.
 fail2ban_check() {
@@ -2633,7 +2641,7 @@ fail2ban_check() {
 # sans rien modifier. SELinux : les refus (AVC) apparus pendant l'exécution sont
 # comptés dans le journal d'audit, à partir de sa taille au démarrage (AUDIT_START).
 do_checks() {
-  fail2ban_check
+  cockpit_check; fail2ban_check
   local s n progs
   if (( ${#SVC_DEFERRED[@]} )); then
     note "systemd inactif (chroot, kickstart, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
@@ -2703,11 +2711,21 @@ do_firmware() {
   esac
 }
 
+# nss_systemd : Cockpit tourne sous des comptes créés à la volée par systemd. Amazon Linux 2023
+# ne sait pas les retrouver tant que son module n'est pas dans nsswitch.conf : Cockpit ne démarre pas.
+nss_systemd() {
+  local base nss=/etc/nsswitch.conf
+  [[ $FAMILY == al2023 && -f $nss && -e /usr/lib64/libnss_systemd.so.2 ]] || return 0
+  for base in passwd group; do
+    grep -qE "^$base:.*[[:space:]]systemd" "$nss" || run sed -i -E "s/^$base:.*$/& systemd/" "$nss"
+  done
+}
 # do_cockpit : active Cockpit et l'ouvre au pare-feu (zone entière ou ADMIN_SOURCE).
 do_cockpit() {
   (( ENABLE_COCKPIT )) || return 0
   step "Cockpit"
   if (( ! DRY_RUN )) && ! installed cockpit; then note "Cockpit indisponible sur $REL : étape ignorée."; return 0; fi
+  nss_systemd
   svc_enable cockpit.socket
   fw_open "Cockpit (port 9090)" cockpit
   fw_apply

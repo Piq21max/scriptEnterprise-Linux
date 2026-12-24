@@ -98,7 +98,7 @@ dehors() {     # dehors LIBELLÉ : contrôles depuis l'extérieur
   echo "== Depuis l'extérieur ($1)"
   if [[ $EXTRA != proxmox ]]; then
     if curl -q -ksS --max-time 10 -o /dev/null https://127.0.0.1:9091/; then ok "Cockpit répond au réseau d'administration"; else
-      ko "Cockpit ne répond pas au réseau d'administration"; vm "sudo journalctl -b --no-pager -u 'cockpit*' | grep -viE 'dependency|repeated' | head -n 25; grep -E '^(passwd|group):' /etc/nsswitch.conf; ls -l /etc/nsswitch.conf; authselect current; ls /usr/lib64/libnss_systemd*"; fi
+      ko "Cockpit ne répond pas au réseau d'administration"; vm "sudo journalctl -b --no-pager -u 'cockpit*' | grep -viE 'dependency|repeated' | head -n 25"; fi
     if curl -q -ksS --max-time 6 -o /dev/null https://127.0.0.1:9092/ 2>/dev/null; then ko "Cockpit répond à un autre réseau"; else ok "Cockpit fermé aux autres réseaux"; fi
     if curl -q -sS --max-time 10 -o /dev/null http://127.0.0.1:1991/; then ok "Netdata répond au réseau d'administration"; else ko "Netdata ne répond pas au réseau d'administration"; fi
     if curl -q -sS --max-time 6 -o /dev/null http://127.0.0.1:1992/ 2>/dev/null; then ko "Netdata répond à un autre réseau"; else ok "Netdata fermé aux autres réseaux"; fi

@@ -96,6 +96,7 @@ case $STAGE in
     droits=$(stat -c '%a' /var/log/config*/* 2>/dev/null | sort -u | tr '\n' ' ')
     if [[ $droits == "600 " ]]; then ok "journaux lisibles par root seulement"; else ko "droits des journaux : $droits"; fi ;;
   apres)
+    timeout 240 systemctl is-system-running --wait >/dev/null      # SSH répond avant la fin du démarrage
     services; protection
     journalctl -t configlinux --no-pager 2>/dev/null | grep -q .; t "lancement tracé dans le journal du système" $? ;;
   *) echo "étape inconnue : $STAGE"; exit 1 ;;
