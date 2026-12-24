@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bsd-${{ github.ref }}
+  group: bsd-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

@@ -27,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:                   # une seule installation à la fois par branche
-  group: installation-${{ github.ref }}
+  group: installation-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

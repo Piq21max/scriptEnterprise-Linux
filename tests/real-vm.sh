@@ -20,12 +20,13 @@ APPS=admin,fail2ban,netdata; pve && APPS=admin,fail2ban
 OPT=(--yes --profile server --apps "$APPS" --admin-source 10.0.2.0/24 --auto-security --auto-time 03:30 --no-reboot)
 case $ID in debian|ubuntu|opensuse-leap|sles) pve || OPT+=(--firewall enable) ;; esac
 
-# etat FICHIER : tout ce qu'une relance inutile ne doit pas changer
+# etat FICHIER : tout ce qu'une relance inutile ne doit pas changer (le minuteur d'apt-listchanges
+# se désactive tout seul, une fois sa base remplie)
 etat() {
   { if command -v rpm >/dev/null; then rpm -qa | sort; else dpkg-query -W -f='${Package} ${Version}\n' | sort; fi
     find /etc -xdev -type f ! -name '*.lock' ! -name '*~' ! -path '*/pki/ca-trust/extracted/*' ! -name ld.so.cache ! -name adjtime ! -name resolv.conf \
       ! -name .updated ! -path '/etc/cups/*' ! -path '/etc/lvm/*' ! -path '/etc/pve/*' -exec sha256sum {} + | sort -k2
-    systemctl list-unit-files --no-legend --no-pager | awk '$2 != "transient" { print $1, $2 }' | sort; } > "$1"
+    systemctl list-unit-files --no-legend --no-pager | awk '$2 != "transient" && $1 != "apt-listchanges.timer" { print $1, $2 }' | sort; } > "$1"
 }
 # lance NOM options : le script va au bout, sans avertissement ni erreur du shell
 lance() {
