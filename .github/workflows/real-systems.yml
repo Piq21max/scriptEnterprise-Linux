@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:                   # un nouvel envoi annule la vérification devenue inutile
-  group: simulation-${{ github.ref }}
+  group: simulation-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

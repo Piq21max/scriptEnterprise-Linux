@@ -110,6 +110,27 @@ Remv qemu-server [9.0]
 L
 )
 if [[ $got == "proxmox-ve qemu-server" ]]; then ok "garde-fou Proxmox"; else ko "garde-fou Proxmox : $got"; fi
+# Dépôt officiel reconnu parmi d'autres dont l'adresse contient « debian » : se tromper de clé bloque apt
+D="$WORK/off/sources.list.d"; mkdir -p "$D"
+officiel() {     # officiel LIBELLÉ ATTENDU : « adresse|clé|composants »
+  local g
+  # shellcheck disable=SC1090,SC2034  # fonction du script, qui lit ces deux variables
+  g=$(APT_DIR="$WORK/off" CODENAME=trixie; . <(sed -n '/^official_src() {/,/^}/p' "$SCRIPT"); official_src; read -ra c <<<"$OFF_COMPS"; echo "$OFF_URI|$OFF_SIGNED|${c[*]}")
+  if [[ $g == "$2" ]]; then ok "dépôt officiel : $1"; else ko "dépôt officiel : $1, obtenu $g"; fi
+}
+printf 'Types: deb deb-src\nURIs: mirror+file:///etc/apt/mirrors/debian.list\nSuites: trixie trixie-updates\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n' > "$D/debian.sources"
+printf 'Types: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-no-subscription\nSigned-By: /usr/share/keyrings/proxmox-archive-keyring.gpg' > "$D/proxmox.sources"
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian trixie stable' > "$D/docker.list"
+officiel "Proxmox et Docker présents" "mirror+file:///etc/apt/mirrors/debian.list|/usr/share/keyrings/debian-archive-keyring.gpg|main"
+printf 'Types: deb\nURIs: https://repo.exemple.local/debian\nSuites: trixie\nComponents: main\nSigned-By: /etc/apt/keyrings/autre.gpg\n' > "$D/aaa.sources"
+officiel "autre éditeur avec un composant main, lu en premier" "mirror+file:///etc/apt/mirrors/debian.list|/usr/share/keyrings/debian-archive-keyring.gpg|main"
+rm "$D"/*; echo 'deb [signed-by=/etc/apt/keyrings/interne.gpg] https://miroir.exemple.local/debian trixie main contrib' > "$WORK/off/sources.list"
+officiel "miroir interne avec sa propre clé" "https://miroir.exemple.local/debian|/etc/apt/keyrings/interne.gpg|main contrib"
+printf 'deb http://deb.debian.org/debian trixie main\ndeb http://deb.debian.org/debian/ trixie contrib non-free\n' > "$WORK/off/sources.list"
+officiel "composants sur deux lignes" "http://deb.debian.org/debian||main contrib non-free"
+printf 'Enabled: no\nTypes: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie\nComponents: main non-free\n' > "$D/debian.sources"
+officiel "dépôt désactivé ignoré" "http://deb.debian.org/debian||main contrib non-free"
+rm -rf "$WORK/off"
 
 echo "== Support étendu"
 run elts 0 deb10 GONE="deb.debian.org/debian/dists/buster" -- --no-apps --extended-support
@@ -175,5 +196,6 @@ done
 mut=$(grep -hE 'STUB> (apt-get|apt-mark|dpkg|ufw|add-apt-repository|gpg|pro|systemctl (enable|disable|start|stop|daemon-reload)|flatpak (install|update|remote-(add|modify)))' "$WORK"/*.log | grep -vE 'ufw status|--help' | sort -u)
 if [[ -z $mut ]]; then ok "simulation : aucun appel modifiant le système"; else ko "appels réels : $mut"; fi
 if [[ -z $(ls -A "$WORK/apt/sources.list.d") ]]; then ok "simulation : aucun fichier écrit"; else ko "fichiers écrits en simulation"; fi
+if "$HERE/cles_demandees.sh" "$WORK"; then ok "toute clé demandée a une empreinte connue"; else ko "clé sans empreinte"; fi
 echo; echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
 (( FAIL == 0 ))

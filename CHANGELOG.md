@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/). Les versions antérieures restent consultables dans [historique/](historique/README.md).
 
-## [2026.12.1] – 23/12/2026
+## [2026.12.1] – 24/12/2026
 
 Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.1, `ConfigEL.sh` 8.8, `ConfigDEB.sh` 1.1, `ConfigSUSE.sh` 1.0 et `ConfigBSD.sh` 1.0.
 
@@ -16,13 +16,20 @@ Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.
 - **`ConfigEL.sh` 8.8** : Amazon Linux 2023 (SPAL, versions d'AWS, `releasever=latest`).
 - **Modèles de conteneurs** Alpine, Debian slim et UBI, avec lancement durci et recherche de failles ([conteneurs/](conteneurs/README.md)).
 - Liste de contrôle pour la [validation sur machine virtuelle](docs/validation-vm.md).
+- Essais automatiques dans neuf machines virtuelles Linux : pare-feu, SELinux ou AppArmor, agent de l'hyperviseur, attaque par force brute, redémarrage ([ADR-014](docs/adr/ADR-014-securite-du-depot.md)).
+- Banc d'attaques simulées (`tests/run-tests-securite.sh`), contrôle des workflows, des dépendances et des versions publiées.
+- Règles de protection du dépôt dans `.github/regles/`, appliquées par `outils/depot.sh`.
 
 ### Modifié
 - README réécrit autour du lanceur ; détail de `ConfigEL.sh` déplacé dans [docs/configel.md](docs/configel.md).
 - Code commun écrit une seule fois dans `commun/fonctions.sh` et recopié par `outils/commun.sh` ; `tests/check-common.sh` supprimé.
 - Essais réels de `ConfigEL.sh` lancés aussi sur les branches `version/**`.
 
-### Sécurité (trois scripts)
+### Sécurité (scripts Linux)
+- **Clés des éditeurs comparées à une empreinte connue** avant d'être acceptées. Elles étaient jusqu'ici crues sur parole ([ADR-013](docs/adr/ADR-013-cles-des-editeurs.md)).
+- **Signature contrôlée pour les paquets donnés par adresse** : EPEL, Remi, RPM Fusion, ELRepo, PostgreSQL et Microsoft. `dnf` et `yum` ne le font pas par défaut, et `dpkg` jamais.
+- **Fail2ban ne bloquait personne sur une Debian 13 minimale** : il annonçait des adresses bannies, mais la commande `nft` manquait. L'outil dont il a besoin est désormais installé, et le bilan signale désormais un fail2ban sans effet, quel que soit le système.
+- Fail2ban protège le port réel de SSH, et plus seulement le port 22.
 - Un retour à la ligne dans le mot de passe du proxy pouvait ajouter une option à la commande `curl`.
 - `umask 022` imposé : les droits des fichiers et dossiers créés ne dépendent plus du réglage de root, souvent restrictif sur un serveur durci.
 - Mot de passe du proxy reçu par variable : il n'est plus transmis aux programmes lancés.
@@ -30,6 +37,9 @@ Première version numérotée du dépôt. Elle réunit `ConfigLinux.sh` 2026.12.
 - Un script tronqué, ou modifié pendant son exécution, n'est plus exécuté en partie.
 
 ### Corrigé
+- `ConfigDEB.sh` rendait `apt` inutilisable sur Proxmox VE 9 : la clé de Proxmox était prise pour celle de Debian. Une déclaration de dépôt qui bloque `apt` est maintenant retirée aussitôt.
+- Cockpit ne démarrait pas sur Amazon Linux 2023 : le module `systemd` manquait dans `/etc/nsswitch.conf`. Le bilan signale désormais un Cockpit qui ne répond pas, quel que soit le système.
+- Une relance ne réécrit plus les fichiers identiques et n'en garde plus de copie inutile.
 - `/usr/sbin` et `/sbin` ajoutés au chemin : `su` sans tiret les oublie sur Debian.
 - `ConfigEL.sh` acceptait XCP-ng et XenServer comme des dérivés de CentOS : désormais refusés.
 - Systèmes acceptés à tort parce qu'ils déclarent une base Red Hat, Debian ou SUSE sans en utiliser les paquets, ou qu'une interface web les administre : désormais refusés avec une explication. Red Hat : Azure Linux, Photon OS, Virtuozzo, openEuler, Anolis, Alibaba Cloud Linux, TencentOS, OpenCloudOS, NethServer, ClearOS, Qubes OS, Mageia, OpenMandriva. Debian : TrueNAS, OpenMediaVault, Zentyal, Univention, Parrot, Devuan, VyOS, Cumulus Linux, Garden Linux, Ubuntu Core. SUSE : images immuables.

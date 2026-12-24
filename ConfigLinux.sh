@@ -49,9 +49,9 @@ readonly SCRIPT_VERSION="2026.12.1"          # = étiquette « v2026.12.1 » du 
 readonly SOURCE_URL="https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux"
 # « version empreinte » de chaque script. Écrites par outils/empreintes.sh : ne pas les
 # modifier à la main.
-readonly SUM_ConfigEL="8.8 1fd6628c32427e3dfaf71166c28a603fcdaf400477b5337af838928e5eb8e6de"
-readonly SUM_ConfigDEB="1.1 c133a7dc6ac2e75b4230923b86883c4bdc7aa45ff1fb26d30cded2293a4821d9"
-readonly SUM_ConfigSUSE="1.0 7b51baea0e3b98b8467ba1ff3db7cc2c420609772b253ee8649add3eac2f1870"
+readonly SUM_ConfigEL="8.8 e9d2370c3a4c86f7628be8fbfde8942bd911314947280a6a3b4cdb28e04708fe"
+readonly SUM_ConfigDEB="1.1 fdb0c074c63220f57bcbfa5985ad203d44dfbee338c2847a2166ba65f0f97bff"
+readonly SUM_ConfigSUSE="1.0 355d908d83c4fc12a07ad9be2aa26da42bdae2032d85875a21a953b14d5bb9b4"
 DEFAULT_PROXY=""     # proxy proposé, et utilisé par --yes si Internet ne répond pas en direct
 readonly TEST_URL="https://raw.githubusercontent.com/"
 readonly MAX_KB=2048                         # taille maximale acceptée d'un script

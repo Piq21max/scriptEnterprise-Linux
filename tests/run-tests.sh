@@ -281,6 +281,8 @@ else
   FAIL=$((FAIL + 1)); echo "  ÉCHEC  simulation   appels réels détectés :"; printf '           %s\n' "${mut%%$'\n'*}"
   (( VERBOSE )) && printf '%s\n' "$mut"
 fi
+if "$HERE/cles_demandees.sh" "$WORK"; then PASS=$((PASS + 1)); echo "  OK     clés         toute clé demandée a une empreinte connue"
+else FAIL=$((FAIL + 1)); echo "  ÉCHEC  clés         clé sans empreinte"; fi
 
 echo
 echo "Résultat : $PASS réussi(s), $FAIL échec(s)."

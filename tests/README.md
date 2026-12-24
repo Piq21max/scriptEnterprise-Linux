@@ -7,6 +7,7 @@
 | `ConfigDEB.sh` | `run-tests-deb.sh` | `real-deb.sh` |
 | `ConfigSUSE.sh` | `run-tests-suse.sh` | `real-suse.sh` |
 | `ConfigBSD.sh` | `run-tests-bsd.sh` | `real-bsd.sh` |
+| les quatre scripts Linux | `run-tests-securite.sh` (cinq scripts) | `vm.sh`, qui lance `real-vm.sh` |
 | `conteneurs/` | – | `conteneurs.sh` |
 
 ## ConfigLinux.sh (lanceur)
@@ -15,6 +16,29 @@
 - `real-linux.sh` : téléchargement réel depuis GitHub dans un conteneur, y compris sur un réseau isolé derrière un proxy avec identifiant (`proxy_essai.py`, qui sert aussi aux BSD).
 
 En root, le lanceur ignore les variables de test (`OS_RELEASE`, `PATH`, `TMPDIR`).
+
+## Attaques simulées
+
+`run-tests-securite.sh` joue l'attaquant contre les cinq scripts :
+
+1. **code** : contrôle de signature ou de certificat désactivé, `curl | bash`, droits trop larges, fonction appelée mais absente du fichier ;
+2. **clés falsifiées** : de vraies clés gpg sont créées pour l'essai, puis présentées seules, mêlées à la bonne, expirées ou illisibles ;
+3. **valeurs hostiles** : environ 1 400 valeurs, sur chaque option et sur sept variables. Chacune laisserait une trace si elle était exécutée ;
+4. **fichiers piégés** : 360 versions de `/etc/os-release`.
+
+Des témoins volontairement vulnérables prouvent que l'essai sait détecter une exécution. Lancé en root, il se relance sous le compte `nobody`.
+
+## Vraies machines virtuelles
+
+`vm.sh` télécharge l'image « cloud » d'une distribution, vérifie sa somme, la démarre avec KVM, puis y lance `real-vm.sh`. La machine a deux réseaux, pour vérifier de l'extérieur que les consoles ne répondent que sur celui d'administration.
+
+```bash
+# avec qemu, KVM, cloud-image-utils et socat ; dernier argument : commit du dépôt à essayer
+tests/vm.sh https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2 \
+            https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS "$(git rev-parse origin/main)"
+```
+
+Les images essayées sont dans `.github/workflows/real-vm.yml`. Aucun avertissement n'est admis.
 
 ## ConfigEL.sh
 

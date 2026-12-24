@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bsd-${{ github.ref }}
+  group: bsd-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -83,7 +83,7 @@ jobs:
           sort "$RUNNER_TEMP/proxy.log" | uniq -c
           IFS='|' read -ra motifs <<< "$PASSAGE"
           for m in "${motifs[@]}"; do
-            grep -qE "^200 .*$m" "$RUNNER_TEMP/proxy.log" && echo "OK : $m" || { echo "::error::rien n'est passé par le proxy pour : $m"; exit 1; }
+            if grep -qE "^200 .*$m" "$RUNNER_TEMP/proxy.log"; then echo "OK : $m"; else echo "::error::rien n'est passé par le proxy pour : $m"; exit 1; fi
           done
 
       - name: Redémarrage

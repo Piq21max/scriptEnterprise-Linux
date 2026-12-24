@@ -1,0 +1,31 @@
+# Clés de signature des éditeurs : ce qu'ils publient aujourd'hui correspond-il à la liste
+# contenue dans les scripts ? Un échec veut dire qu'un éditeur a changé de clé (ses paquets
+# seront refusés jusqu'à la mise à jour de la liste), ou que son site a été modifié.
+# Marche à suivre : docs/adr/ADR-013-cles-des-editeurs.md.
+name: Clés des éditeurs
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["commun/fonctions.sh", "outils/cles.sh", ".github/workflows/cles.yml"]
+  schedule:
+    - cron: "7 5 * * 1,4"     # lundi et jeudi à 05:07 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cles-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  cles:
+    name: Empreintes publiées
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: outils/cles.sh

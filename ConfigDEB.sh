@@ -125,7 +125,7 @@ readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}
 readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}
 readonly KEYRINGS=/usr/share/keyrings
 readonly MS_KEY=https://packages.microsoft.com/keys/microsoft.asc
-readonly ELTS_FPR=AB597C4F6F3380BD4B2BEBC2A07310D369055D5A      # clé ELTS publiée par Freexian
+readonly MS_KEY2=https://packages.microsoft.com/keys/microsoft-2025.asc     # Debian 13, Ubuntu 26.04 et suivants
 readonly APP_KEYS=(chrome edge brave vscode intune office remmina vlc keepassxc nvidia
                    podman docker hashicorp grafana netdata gh admin reseau fail2ban)
 readonly FLATPAK_CATALOG=("com.slack.Slack|Slack" "us.zoom.Zoom|Zoom" "org.signal.Signal|Signal"
@@ -189,8 +189,10 @@ try() {
 write_file() {
   if (( DRY_RUN )); then info "[simulation] écriture de $1"; return 0; fi
   mkdir -p "$(dirname "$1")" || { warn "Impossible de créer $(dirname "$1")"; return 1; }
-  [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
-  printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  if [[ ! -f $1 || $(<"$1") != "$(printf '%s' "$2")" ]]; then     # déjà identique : rien à écrire ni à garder
+    [[ -f $1 && ! -e $1.configel.bak ]] && cp -p "$1" "$1.configel.bak"
+    printf '%s\n' "$2" > "$1" || { warn "Impossible d'écrire $1"; return 1; }
+  fi
   [[ -n $3 ]] && chmod "$3" "$1"
   return 0
 }
@@ -276,60 +278,174 @@ url_ok() {
   rm -rf -- "$t"; return "$rc"
 }
 # official_src : dépôt officiel de la distribution tel qu'il est configuré : OFF_URI,
-# OFF_SIGNED (clé, format deb822) et OFF_COMPS (composants), formats .list et .sources.
+# OFF_SIGNED (clé) et OFF_COMPS (composants), formats .list et .sources.
+# Beaucoup d'autres dépôts ont « debian » dans leur adresse (Proxmox, Docker...) : prendre leur
+# clé pour celle de Debian rend apt inutilisable. L'officiel a un composant « main » et la clé
+# de la distribution, ou aucune ; à défaut (miroir interne signé), le premier qui a « main ».
 official_src() {
   OFF_URI=""; OFF_SIGNED=""; OFF_COMPS=""
-  local f line re u s c k
+  local f line re u s c k off i ref="" luris=() lcomps=() lkeys=()
   re="^deb[[:space:]]+(\\[[^]]*\\][[:space:]]+)?([^[:space:]]+)[[:space:]]+${CODENAME}[[:space:]]+(.*)\$"
   for f in "$APT_DIR/sources.list" "$APT_DIR"/sources.list.d/*.list; do
-    [[ -r $f && $f != *configdeb-* ]] || continue
+    [[ -r $f && ${f##*/} != configdeb-* ]] || continue
     while IFS= read -r line || [[ -n $line ]]; do
       [[ $line =~ $re ]] || continue
       k=${BASH_REMATCH[1]}; u=${BASH_REMATCH[2]}; c=${BASH_REMATCH[3]%%#*}
       [[ $u == *debian* || $u == *ubuntu* ]] || continue
-      [[ -n $OFF_URI ]] || OFF_URI=$u
-      OFF_COMPS+=" $c"
-      if [[ $k == *signed-by=* ]]; then k=${k#*signed-by=}; OFF_SIGNED=${k%%[] ]*}; fi
+      if [[ $k == *signed-by=* ]]; then k=${k#*signed-by=}; k=${k%%[] ]*}; else k=""; fi
+      luris+=("$u"); lcomps+=("$c"); lkeys+=("$k")
     done < "$f"
   done
   for f in "$APT_DIR"/sources.list.d/*.sources; do
     [[ -r $f ]] || continue
-    u=""; s=""; c=""; k=""
-    while IFS= read -r line || [[ -n $line ]]; do
+    u=""; s=""; c=""; k=""; off=""
+    while IFS= read -r line; do
       case $line in
         URIs:*) u=${line#URIs:} ;; Suites:*) s=${line#Suites:} ;;
         Components:*) c=${line#Components:} ;; Signed-By:*) k=${line#Signed-By:} ;;
-        "") u=""; s=""; c=""; k="" ;;
+        Enabled:*[Nn]o*|Enabled:*[Ff]alse*) off=1 ;;
+        "")                                       # fin d'un bloc
+          if [[ -z $off && " $s " == *" $CODENAME "* && -n $c && $u =~ (debian|ubuntu) ]]; then
+            read -r u _ <<<"$u"; read -r k _ <<<"$k"
+            luris+=("$u"); lcomps+=("$c"); lkeys+=("$k")
+          fi
+          u=""; s=""; c=""; k=""; off="" ;;
       esac
-      if [[ " $s " == *" $CODENAME "* && -n $u && -n $c && $u =~ (debian|ubuntu) ]]; then
-        read -r u _ <<<"$u"
-        [[ -n $OFF_URI ]] || OFF_URI=$u
-        OFF_COMPS+=" $c"; [[ $k == *\ /* ]] && OFF_SIGNED=${k// /}
-      fi
-    done < "$f"
+    done < <(cat "$f"; echo; echo)
   done
+  for i in "${!luris[@]}"; do
+    [[ " ${lcomps[i]} " == *" main "* ]] || continue
+    if [[ -z ${lkeys[i]} || ${lkeys[i]##*/} == @(debian|ubuntu)-archive-* ]]; then ref=$i; break; fi
+    ref=${ref:-$i}
+  done
+  [[ -n $ref ]] || return 0
+  OFF_URI=${luris[ref]}; [[ ${lkeys[ref]} != /* ]] || OFF_SIGNED=${lkeys[ref]}
+  for i in "${!luris[@]}"; do
+    [[ ${luris[i]%/} == "${OFF_URI%/}" || ( ${lkeys[i]} == "${lkeys[ref]}" && " ${lcomps[i]} " == *" main "* ) ]] && OFF_COMPS+=" ${lcomps[i]}"
+  done
+  return 0
 }
-# add_key NOM URL [EMPREINTE] : clé de signature d'un éditeur, convertie au format
-# binaire (lu par toutes les versions d'apt), empreinte contrôlée si elle est connue.
-add_key() {
-  local dst="$KEYRINGS/configdeb-$1.gpg" t h
-  [[ -s $dst ]] && return 0
-  if (( DRY_RUN )); then info "[simulation] clé $2 -> $dst"; return 0; fi
-  mktmp t || return 1
-  curl -q -fsSL --retry 3 --max-time 60 -o "$t" "$2" || { warn "Clé introuvable : $2"; return 1; }
-  h=$(mktemp -d); chmod 700 "$h"
-  if grep -q 'BEGIN PGP' "$t"; then
-    gpg --batch --yes --homedir "$h" --dearmor -o "$t.gpg" "$t" 2>/dev/null; TMP_FILES+=("$t.gpg")
-  else cp "$t" "$t.gpg"; TMP_FILES+=("$t.gpg"); fi
-  if [[ -n $3 ]]; then
-    gpg --batch --homedir "$h" --import "$t.gpg" >/dev/null 2>&1
-    if ! gpg --batch --homedir "$h" --with-colons --fingerprint 2>/dev/null | grep -q "^fpr:.*:$3:"; then
-      rm -rf -- "$h"; warn "Clé $1 refusée : empreinte différente de celle publiée ($3)."; return 1
+# sources_ok FICHIER : apt lit-il encore ses dépôts après l'ajout de ce fichier ? Sinon il est
+# retiré : une seule contradiction, comme deux clés pour une adresse, bloque tout apt.
+sources_ok() {
+  (( DRY_RUN )) && return 0
+  local out; out=$(LC_ALL=C apt-cache policy 2>&1 >/dev/null | grep -m1 '^E:') || return 0
+  mv -f "$1" "$1.disabled"
+  warn "Dépôt ${1##*/} retiré : apt ne pouvait plus lire ses dépôts ($out)."
+  return 1
+}
+# ---- Clés de signature des éditeurs --------------------------------------------
+# key_prints URL : empreintes des clés acceptées à cette adresse. Toute autre clé est
+# refusée : un site d'éditeur piraté, ou un proxy qui ouvre le HTTPS, ne peut pas faire
+# installer un paquet falsifié. Chaque empreinte vient de deux sources (ADR-013) ;
+# outils/cles.sh signale leurs changements.
+key_prints() {
+  case $1 in
+    https://packages.microsoft.com/keys/microsoft.asc) echo BC528686B50D79E339D3721CEB3E94ADBE1229CF ;;
+    https://packages.microsoft.com/keys/microsoft-2025.asc) echo AA86F75E427A19DD33346403EE4D7792F748182B ;;
+    https://dl.google.com/linux/linux_signing_key.pub) echo EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 ;;
+    https://download.docker.com/linux/centos/gpg|https://download.docker.com/linux/rhel/gpg|https://download.docker.com/linux/fedora/gpg)
+      echo 060A61C51B558A7F742B77AAC52FEB6B621E9F35 ;;
+    https://download.docker.com/linux/debian/gpg|https://download.docker.com/linux/ubuntu/gpg)
+      echo 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ;;
+    https://rpm.releases.hashicorp.com/gpg|https://apt.releases.hashicorp.com/gpg)
+      echo D55C0D1AC78A8D8126CB631CFC9CA96ACA026560 ;;
+    https://cli.github.com/packages/githubcli-archive-keyring.asc|https://cli.github.com/packages/githubcli-archive-keyring.gpg)
+      echo 2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325 ;;
+    https://rpm.grafana.com/gpg.key|https://apt.grafana.com/gpg.key) echo B53AE77BADB630A683046005963FA27710458545 ;;
+    https://repository.netdata.cloud/netdatabot.gpg.key) echo 6E155DC153906B73765A74A99DD4A74CECFA8F4F ;;
+    https://brave-browser-rpm-release.s3.brave.com/brave-core.asc|https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg)
+      echo DBF1A116C220B8C7164F98230686B78420038257 47D32A74E9A9E013A4B4926C68D513D36A73CD96 B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0 ;;
+    https://packages.adoptium.net/artifactory/api/gpg/key/public) echo 3B04D753C9050D9A5D343F39843C48A565F8F04B ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-7) echo 91E97D7C4A5E96F17F3E888F6A2FAEA2352C64E5 ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-8) echo 94E279EB8D8F25B21810ADF121EA45AB2F86D6A1 ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9) echo FF8AD1344597106ECE813B918A3872BF3228467C ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10) echo 7D8D15CBFC4E62688591FB2633D98517E37ED158 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi) echo 1EE04CCE88A4AE4AA29A5DF5004E6F4700F97F56 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2018) echo 6B38FEA7231F87F52B9CA9D8555097595F11735A ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2021) echo B1ABF71E14C9D74897E198A8B19527F1478F8947 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2024) echo CF1DF0057CE85DFF5B2F2A37C2FD3B2C2A0948E4 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2025) echo 83833E4687A4AA03B6AC94F2061566968F1F4B2D ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2026) echo 2E375FE24EDFF0F2E0D8E165ED5B58C5BEFA00E2 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-7') echo DB9A9A57CAFD23DA3A88792F758B3D18F5CF6C1E ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-7') echo C3FAF3A96B39858391EDD8D9C8F76DF1A3108F6C ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-8') echo 837935CD19E123AA7F8A8E69979F0C69158B3811 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-8') echo CF9FD59F61D6612146CDAC8E14B6792DBDDA8475 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-9') echo EDC00FE7418C9DF7EF4991A47403EA33296458F3 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-9') echo BB24128A4BB3C3352C0B75A2E4174E6BAAB212EA ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-10') echo 5FC4AE73FC2B08B9DFE7EB990C8489D8DB85DDD7 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-10') echo 06DEE60AC32C1F081BD547DBF447105D1BC7B804 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-fedora-2020') echo E9A491A3DE247814E7E067EAE06F8ECDD651FF2E ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-fedora-2020') echo 79BDB88F9BBF73910FD4095B6A2AF96194843C65 ;;
+    https://www.elrepo.org/RPM-GPG-KEY-elrepo.org) echo 96C0104F631547311E0BB1AE309BC305BAADAE52 ;;
+    https://www.elrepo.org/RPM-GPG-KEY-v2-elrepo.org) echo B8A755874DA240C9DAC4E71551600989EAA31D4A ;;
+    https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL|https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-Fedora)
+      echo D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20 ;;
+    https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-AARCH64-RHEL) echo B031F89FC983E98262906B6E177B343BB9738825 ;;
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc) echo B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ;;
+    https://packages.sury.org/php/apt.gpg) echo 15058500A0235D97F5D10063B188E2B695BD4743 ;;
+    https://deb.nodesource.com/gpgkey/nodesource.gpg.key) echo 6F71F525282841EEDAF851B42F59B5F99B1BE0B4 ;;
+    https://deb.freexian.com/extended-lts/archive-key.gpg) echo AB597C4F6F3380BD4B2BEBC2A07310D369055D5A ;;
+    'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xB8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6') echo B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6 ;;
+    'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xF23C5A6CF475977595C89F51BA6932366A755776') echo F23C5A6CF475977595C89F51BA6932366A755776 ;;
+    https://ftp.gwdg.de/pub/linux/misc/packman/suse/*/Essentials/repodata/repomd.xml.key) echo F8875B880D518B6B8C530D1345A1D0671ABD1AFB ;;
+    https://dl.flathub.org/repo/flathub.flatpakrepo) echo 6E5C05D979C76DAF93C081354184DD4D907A7CAE ;;
+  esac
+}
+# key_read FICHIER DOSSIER : « empreinte état » de chaque clé principale, lue dans un trousseau provisoire.
+key_read() {
+  gpg --batch --quiet --homedir "$2" --import "$1" >/dev/null 2>&1
+  gpg --batch --homedir "$2" --with-colons --fingerprint 2>/dev/null |
+    awk -F: '$1 == "pub" { v = $2; p = 1 } $1 == "fpr" && p { print $10, (v ~ /^[er]/ ? "expirée" : "valable"); p = 0 }'
+}
+# key_verify FICHIER URL SORTIE [--armor] : une seule clé inconnue fait tout refuser. SORTIE
+# reçoit les clés relues par gpg, jamais le fichier d'origine : il pourrait contenir en plus
+# une clé que gpg ne sait pas lire mais que rpm accepterait. Clés expirées : laissées de côté.
+key_verify() {
+  local want h f etat n=0 rc=0
+  want=" $(key_prints "$2") "
+  [[ $want != "  " ]] || { warn "Clé refusée : $2 n'est pas dans la liste des clés connues."; return 1; }
+  command -v gpg >/dev/null 2>&1 || { warn "Clé refusée : gpg est absent, contrôle impossible ($2)."; return 1; }
+  h=$(mktemp -d) || return 1
+  chmod 700 "$h"; : > "$3"
+  while read -r f etat; do
+    if [[ $want != *" $f "* ]]; then
+      warn "Clé refusée : empreinte $f inconnue ($2). Fichier falsifié, ou nouvelle clé de l'éditeur : voir s'il existe une version plus récente de ce script."
+      rc=1; break
     fi
-  fi
+    [[ $etat == valable ]] || continue
+    # shellcheck disable=SC2086  # $4 : --armor ou rien
+    gpg --batch --homedir "$h" $4 --export "$f" >> "$3" 2>/dev/null && n=$((n + 1))
+  done < <(key_read "$1" "$h")
   rm -rf -- "$h"
+  if (( rc == 0 && n == 0 )); then warn "Clé refusée : aucune clé valable à cette adresse ($2)."; rc=1; fi
+  (( rc == 0 )) || : > "$3"
+  return "$rc"
+}
+# key_fetch URL SORTIE [--armor] : télécharge une clé (HTTPS seulement), puis la contrôle.
+key_fetch() {
+  local t; mktmp t || return 1
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
+  key_verify "$t" "$1" "$2" "$3"
+}
+# flathub_add : dépôt Flathub, après contrôle de la clé contenue dans son fichier.
+flathub_add() {
+  local u=https://dl.flathub.org/repo/flathub.flatpakrepo t k v
+  if (( DRY_RUN )); then run flatpak remote-add --if-not-exists flathub "$u"; return 0; fi
+  mktmp t && mktmp k && mktmp v || return 1
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 -o "$t" "$u" || { warn "Flathub inaccessible : $u"; return 1; }
+  sed -n 's/^GPGKey=//p' "$t" | base64 -d > "$k" 2>/dev/null
+  key_verify "$k" "$u" "$v" && run flatpak remote-add --if-not-exists --from flathub "$t"
+}
+# add_key NOM URL : clé d'un éditeur, contrôlée puis rangée à part (format binaire, lu par
+# toutes les versions d'apt). « signed-by » limite chaque clé à son seul dépôt.
+add_key() {
+  local dst="$KEYRINGS/configdeb-$1.gpg" t
+  [[ -s $dst ]] && return 0
+  if (( DRY_RUN )); then info "[simulation] clé contrôlée puis ajoutée : $2 -> $dst"; return 0; fi
+  mktmp t && key_fetch "$2" "$t" || return 1
   mkdir -p "$KEYRINGS"
-  install -m 644 "$t.gpg" "$dst" || { warn "Impossible d'écrire $dst"; return 1; }
+  install -m 644 "$t" "$dst" || { warn "Impossible d'écrire $dst"; return 1; }
 }
 # repo_known URI : un dépôt actif utilise-t-il déjà cette adresse ?
 repo_known() {
@@ -344,14 +460,14 @@ repo_check() {
   for i in 1 2; do
     out=$(LC_ALL=C "${APT[@]}" update -o Dir::Etc::sourcelist="$1" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 2>&1)
     cause=$(grep -A1 -m1 -E '^(E:|Err:|W: (Failed|GPG error|An error))' <<<"$out" | tr '\n' ' ' | cut -c1-300)
-    [[ -z $cause ]] && return 0
+    [[ -z $cause ]] && { sources_ok "$1"; return; }
     (( i == 1 )) && sleep 5                         # panne passagère : second essai
   done
   warn "Dépôt inutilisable pour $REL, désactivé : $1.disabled. Cause : $cause"
   run mv "$1" "$1.disabled"
   return 1
 }
-# add_repo NOM URI SUITE COMPOSANTS URL_CLÉ [ARCHITECTURES] [EMPREINTE] : dépôt d'un
+# add_repo NOM URI SUITE COMPOSANTS URL_CLÉ [ARCHITECTURES] : dépôt d'un
 # éditeur, avec sa propre clé. SUITE terminée par « / » : dépôt sans composants.
 add_repo() {
   local name=$1 uri=${2%/} suite=$3 comps=$4 arch=${6:+arch=$6 } f="$APT_DIR/sources.list.d/$1.list" rel
@@ -361,7 +477,7 @@ add_repo() {
   if ! url_ok "${rel}InRelease" && ! url_ok "${rel}Release"; then
     note "$name : l'éditeur ne publie pas pour $REL ($suite) ; ignoré."; return 1
   fi
-  add_key "$name" "$5" "$7" || return 1
+  add_key "$name" "$5" || { warn "Dépôt $name non ajouté : sa clé n'a pas pu être contrôlée."; return 1; }
   write_file "$f" "# Généré par ConfigDEB.sh
 deb [${arch}signed-by=$KEYRINGS/configdeb-$name.gpg] $uri $suite${comps:+ $comps}" 644 || return 1
   repo_check "$f"
@@ -1414,14 +1530,23 @@ app_reseau() {
   if [[ $PROFILE == desktop ]]; then p+=(wireshark); else p+=(tshark); fi
   pkg_install "${p[@]}"
 }
+# ssh_ports : ports où sshd écoute, et celui de la session en cours.
+ssh_ports() {
+  { sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION##* }"; } | grep -xE '[0-9]{1,5}' | sort -un
+}
 # Fail2ban : protection SSH. Sans rsyslog (Debian 12 et suivantes), lecture du journal systemd.
 app_fail2ban() {
-  local b=""
+  local ports; ports=$(ssh_ports | paste -sd, -)       # sans cela, seul le port 22 serait bloqué
+  local b="" outil
   if [[ $FAMILY == debian ]] && (( VER >= 12 )); then b=$'\nbackend = systemd'; pkg_install fail2ban python3-systemd; else pkg_install fail2ban; fi
+  # Le paquet n'impose pas l'outil de pare-feu qu'il appelle : sans lui, rien n'est bloqué
+  outil=$(cat /etc/fail2ban/jail.conf /etc/fail2ban/jail.d/*.conf 2>/dev/null | sed -nE 's/^banaction *= *(nftables|iptables).*/\1/p' | tail -n 1)
+  if (( DRY_RUN )) || [[ -n $outil ]]; then pkg_install "${outil:-nftables}"; fi
   if (( DRY_RUN )) || installed fail2ban; then
     [[ -f /etc/fail2ban/jail.d/configdeb-sshd.local ]] || write_file /etc/fail2ban/jail.d/configdeb-sshd.local "# Généré par ConfigDEB.sh
 [sshd]
-enabled = true$b" 644
+enabled = true
+port = ${ports:-ssh}$b" 644
     svc_enable fail2ban
   fi
 }
@@ -1468,17 +1593,16 @@ do_groups() {
   done
   pkg_install "${p[@]}"
 }
-# ppa COMPTE/NOM : dépôt Launchpad (Ubuntu), s'il publie pour cette version.
+# ppa COMPTE/NOM EMPREINTE : dépôt Launchpad (Ubuntu), s'il publie pour cette version.
 ppa() {
   if (( VER < 1804 )); then note "ppa:$1 : plus rien de publié pour $REL ; ignoré."; return 1; fi
   if repo_known "launchpadcontent.net/$1/ubuntu"; then info "Dépôt déjà présent : ppa:$1"; return 0; fi
-  url_ok "https://ppa.launchpadcontent.net/$1/ubuntu/dists/$CODENAME/Release" || { note "ppa:$1 : rien de publié pour $REL ; ignoré."; return 1; }
-  installed software-properties-common || pkg_install software-properties-common
-  run add-apt-repository -y "ppa:$1" && try "${APT[@]}" -qq update
+  add_repo "ppa-${1//\//-}" "https://ppa.launchpadcontent.net/$1/ubuntu" "$CODENAME" main \
+    "https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0x$2"
 }
 # ver_php : dépôt d'Ondřej Surý (packages.sury.org pour Debian, PPA pour Ubuntu).
 ver_php() {
-  if [[ $FAMILY == ubuntu ]]; then ppa ondrej/php || return 0
+  if [[ $FAMILY == ubuntu ]]; then ppa ondrej/php B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6 || return 0
   elif (( VER < 12 )); then note "PHP $PHP_VER : packages.sury.org a retiré ses paquets pour $REL ; ignoré."; return 0
   else add_repo sury-php https://packages.sury.org/php "$CODENAME" main https://packages.sury.org/php/apt.gpg || return 0; fi
   pkg_install "php$PHP_VER-cli" "php$PHP_VER-common" "php$PHP_VER-fpm" &&
@@ -1509,7 +1633,7 @@ ver_java() {
 ver_python() {
   local v p=() lack=0
   for v in ${PYTHON_VERS//,/ }; do p+=("python$v" "python$v-venv"); (( DRY_RUN )) || pm_available "python$v" || lack=1; done
-  if (( lack || DRY_RUN )) && [[ $FAMILY == ubuntu ]]; then ppa deadsnakes/ppa; fi
+  if (( lack || DRY_RUN )) && [[ $FAMILY == ubuntu ]]; then ppa deadsnakes/ppa F23C5A6CF475977595C89F51BA6932366A755776; fi
   if (( lack )) && [[ $FAMILY == debian ]]; then
     for v in ${PYTHON_VERS//,/ }; do pm_available "python$v" && pkg_install "python$v" "python$v-venv"; done
   else pkg_install "${p[@]}"; fi
@@ -1627,7 +1751,7 @@ do_support() {
   if [[ $FAMILY == debian ]]; then
     if [[ $PHASE != elts ]]; then info "$REL : support gratuit en cours, ELTS inutile."; return 0; fi
     if add_repo freexian-elts https://deb.freexian.com/extended-lts "$CODENAME" "main contrib non-free" \
-         https://deb.freexian.com/extended-lts/archive-key.gpg "" "$ELTS_FPR"; then
+         https://deb.freexian.com/extended-lts/archive-key.gpg; then
       try "${APT[@]}" -qq update
       note "ELTS : dépôt de Freexian ajouté. C'est une offre commerciale (freexian.com/lts/extended) : souscrire pour garantir le suivi de vos paquets."
     fi
@@ -1682,7 +1806,7 @@ do_components() {
         url_ok "http://deb.debian.org/debian-security/dists/$sec/Release" && txt+="deb ${opt}http://deb.debian.org/debian-security $sec$lack"$'\n'
       fi
       write_file "$f" "# Généré par ConfigDEB.sh
-${txt%$'\n'}" 644
+${txt%$'\n'}" 644 && sources_ok "$f"
     fi
   fi
   if (( BACKPORTS )); then
@@ -1695,17 +1819,14 @@ deb ${opt}$uri $CODENAME-backports main contrib non-free$( (( VER >= 12 )) && ec
   run "${APT[@]}" update
 }
 
-# microsoft_repo : paquet de configuration officiel (dépôt « prod » : PowerShell, .NET...).
+# microsoft_repo : dépôt « prod » de Microsoft (PowerShell, .NET...). Déclaré ici plutôt que
+# par le paquet .deb de Microsoft : un .deb téléchargé n'a pas de signature à contrôler.
 microsoft_repo() {
   (( VER == 1404 )) && { note "Dépôt Microsoft : inutilisable sur $REL (TLS trop ancien) ; ignoré."; return 0; }
   installed packages-microsoft-prod && { info "Déjà présent : packages-microsoft-prod"; return 0; }
-  local u="https://packages.microsoft.com/config/$FAMILY/$VERSION_ID/packages-microsoft-prod.deb" t f
-  url_ok "$u" || { note "Microsoft ne publie pas pour $REL ; ignoré."; return 0; }
-  if (( DRY_RUN )); then info "[simulation] installation de $u"; return 0; fi
-  t=$(mktemp -d); TMP_FILES+=("$t"); chmod 755 "$t"
-  run curl -q -fsSL --retry 3 -o "$t/ms.deb" "$u" && run dpkg -i "$t/ms.deb" || return 0
-  for f in "$APT_DIR"/sources.list.d/microsoft-prod.list "$APT_DIR"/sources.list.d/microsoft-prod.sources; do [[ -f $f ]] && repo_check "$f"; done
-  try "${APT[@]}" -qq update
+  local k=$MS_KEY
+  if [[ $FAMILY == debian ]]; then (( VER >= 13 )) && k=$MS_KEY2; else (( VER >= 2510 )) && k=$MS_KEY2; fi
+  add_repo microsoft-prod "https://packages.microsoft.com/$FAMILY/$VERSION_ID/prod" "$CODENAME" main "$k" amd64,arm64,armhf || return 0
 }
 do_thirdparty() { (( ENABLE_MICROSOFT )) || return 0; step "Dépôts tiers"; microsoft_repo; }
 
@@ -1766,7 +1887,7 @@ do_firewall() {
   if (( ! DRY_RUN )) && ! command -v ufw >/dev/null 2>&1; then warn "ufw absent : pare-feu non activé."; return 0; fi
   if (( IS_CONTAINER )); then note "Conteneur : pare-feu non activé (celui de l'hôte s'applique)."; return 0; fi
   local port ports=()
-  mapfile -t ports < <( { sshd -T 2>/dev/null | awk '$1 == "port" {print $2}'; [[ -n $SSH_CONNECTION ]] && awk '{print $4}' <<<"$SSH_CONNECTION"; } | sort -u)
+  mapfile -t ports < <(ssh_ports)
   (( ${#ports[@]} )) || ports=(22)
   for port in "${ports[@]}"; do run ufw allow "$port/tcp" || { warn "SSH non autorisé : pare-feu laissé inactif."; return 0; }; done
   run ufw --force enable
@@ -1808,7 +1929,7 @@ do_flatpak() {
   (( ENABLE_FLATPAK )) || return 0
   step "Flatpak"
   if (( ! DRY_RUN )) && ! command -v flatpak >/dev/null 2>&1; then warn "flatpak absent : étape ignorée."; return 0; fi
-  run flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flathub_add
   if [[ $FAMILY == fedora ]] && flatpak remote-modify --help 2>&1 | grep -q -- --no-filter; then
     run flatpak remote-modify --no-filter --enable flathub      # retire le filtre Fedora sur Flathub
   fi
@@ -1939,8 +2060,34 @@ ProxyType=2" && { ok=1; info "KDE : proxy automatique par défaut (/etc/xdg/kios
   (( ok )) || warn "Ni GNOME (dconf) ni KDE détecté : PAC non configuré."
 }
 
+# cockpit_check : la console est démarrée à la demande ; « actif » ne prouve pas qu'elle répond.
+cockpit_check() {
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  systemctl is-active -q cockpit.socket 2>/dev/null || return 0
+  [[ $(systemctl show -p Listen --value cockpit.socket 2>/dev/null) == *9090* ]] || return 0      # port changé par l'administrateur
+  curl -q -fsS --noproxy '*' --max-time 20 -o /dev/null http://127.0.0.1:9090/ping 2>/dev/null ||
+    warn "Cockpit est installé mais ne répond pas. Diagnostic : journalctl -u 'cockpit*'"
+}
+# fail2ban_check : sans l'outil de pare-feu qu'il appelle, fail2ban compte les attaques et
+# annonce des adresses « bannies », mais ne bloque rien : à signaler.
+fail2ban_check() {
+  local i action="" besoin=""
+  (( DRY_RUN || IS_CONTAINER )) && return 0
+  command -v fail2ban-client >/dev/null 2>&1 && systemctl is-active -q fail2ban 2>/dev/null || return 0
+  for i in 1 2 3 4 5; do action=$(fail2ban-client get sshd actions 2>/dev/null) && break; sleep 2; done
+  case $action in
+    *firewallcmd*) firewall-cmd --state >/dev/null 2>&1 || besoin="un pare-feu firewalld actif" ;;
+    *nftables*)    command -v nft >/dev/null 2>&1 || besoin="la commande nft (paquet nftables)" ;;
+    *iptables*)    command -v iptables >/dev/null 2>&1 || besoin="la commande iptables (paquet du même nom)" ;;
+    *ufw*)         ufw status 2>/dev/null | grep -q '^Status: active' || besoin="un pare-feu ufw actif" ;;
+    "")            # réglage de l'administrateur s'il n'y a pas le fichier écrit par ces scripts
+      compgen -G '/etc/fail2ban/jail.d/config*-sshd.local' >/dev/null && warn "Fail2ban ne surveille pas SSH. Diagnostic : fail2ban-client status" ;;
+  esac
+  [[ -z $besoin ]] || warn "Fail2ban ne bloquera personne : il lui faut $besoin."
+}
 # do_checks : contrôles de base, sans rien modifier.
 do_checks() {
+  cockpit_check; fail2ban_check
   local s n
   (( ${#SVC_DEFERRED[@]} )) && note "systemd inactif (chroot, preseed, conteneur) : services activés, démarrés au prochain démarrage : ${SVC_DEFERRED[*]}."
   (( ${#SVC_MANUAL[@]} )) && note "Sans systemd, ces services dépendent du script de démarrage de leur paquet : ${SVC_MANUAL[*]}."
@@ -1948,8 +2095,15 @@ do_checks() {
     read -r s < /sys/module/apparmor/parameters/enabled
     [[ $s == Y ]] || note "AppArmor est inactif : l'activer est recommandé."
     if (( ! DRY_RUN && ! IS_CONTAINER )) && systemd_running; then
-      n=$(journalctl -k --since "$STARTED" 2>/dev/null | grep -c 'apparmor="DENIED"')
-      (( n )) && warn "AppArmor a bloqué $n action(s) pendant l'exécution. Diagnostic : journalctl -k | grep DENIED"
+      # Ubuntu 25.10 et suivantes : les profils de « who » et de systemd-detect-virt fournis par
+      # Ubuntu refusent des accès normaux (Launchpad 2152801 et 2121248), sans lien avec ce script
+      s=$(journalctl -k --since "$STARTED" 2>/dev/null | grep 'apparmor="DENIED"')
+      [[ $FAMILY == ubuntu ]] && (( VER >= 2510 )) && s=$(grep -vE ' profile="(who|systemd-detect-virt)"' <<<"$s")
+      if [[ -n $s ]]; then
+        n=$(grep -c . <<<"$s")
+        s=$(grep -o ' profile="[^"]*"' <<<"$s" | sort -u | sed 's/.*="//; s/"//' | paste -sd' ')
+        warn "AppArmor a bloqué $n action(s) pendant l'exécution (profils : ${s:-?}). Diagnostic : journalctl -k | grep DENIED"
+      fi
     fi
   fi
   if [[ -n $PROXMOX ]]; then :

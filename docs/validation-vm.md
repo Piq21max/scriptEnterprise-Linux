@@ -1,19 +1,18 @@
 # Validation sur machine virtuelle
 
-Les essais automatiques tournent dans des conteneurs. Cette liste couvre ce qu'ils ne voient pas : systemd, pare-feu, SELinux / AppArmor, outils invité, redémarrage. À dérouler avant de passer une préversion en version stable.
+Neuf machines virtuelles Linux et six BSD sont essayées automatiquement : installation, relance, pare-feu vu de l'extérieur, SELinux ou AppArmor, agent QEMU, force brute sur SSH, redémarrage. Voir l'onglet **Actions**, workflow « Systèmes réels (machines virtuelles) ».
+
+Il reste ce qu'un essai automatique ne juge pas : l'assistant, un poste de travail avec bureau, votre hyperviseur, votre proxy et les systèmes sous abonnement. À dérouler avant de passer une préversion en version stable.
 
 ## Machines conseillées
 
 | Priorité | Machine | Script |
 |---|---|---|
-| 1 | AlmaLinux ou Rocky 10 | `ConfigEL.sh` |
-| 1 | Debian 13 | `ConfigDEB.sh` |
-| 1 | Ubuntu 26.04 LTS | `ConfigDEB.sh` |
-| 1 | openSUSE Leap 16.1 | `ConfigSUSE.sh` |
-| 2 | Fedora 45 (poste de travail) | `ConfigEL.sh` |
-| 2 | Proxmox VE 9 (dans une VM, **pas** un hyperviseur en service) | `ConfigDEB.sh` |
+| 1 | Celle que vous utilisez le plus, sur votre hyperviseur | selon le système |
+| 1 | Fedora 45 ou Ubuntu 26.04 LTS, **avec bureau** | `ConfigEL.sh`, `ConfigDEB.sh` |
+| 2 | RHEL 10 et SLES 16.1 (abonnement gratuit ou évaluation) | `ConfigEL.sh`, `ConfigSUSE.sh` |
 | 2 | FreeBSD 15.2 et OpenBSD 8.0 | `ConfigBSD.sh` ([déroulé](#bsd)) |
-| 3 | Amazon Linux 2023, SLES 16.1 (version d'évaluation) | `ConfigEL.sh`, `ConfigSUSE.sh` |
+| 3 | Proxmox VE 9 (dans une VM, **pas** un hyperviseur en service) | `ConfigDEB.sh` |
 
 ## Déroulé, pour chaque machine
 

@@ -1,0 +1,76 @@
+# Scripts Linux dans de VRAIES machines virtuelles : images « cloud » officielles, démarrées
+# avec KVM. Ce que les conteneurs ne montrent pas : systemd, pare-feu, SELinux ou AppArmor,
+# agent de l'hyperviseur, redémarrage. De l'extérieur : consoles fermées aux autres réseaux,
+# et adresse bloquée après une attaque par force brute sur SSH. Détail : tests/vm.sh.
+# Limites : RHEL et SLE demandent un abonnement ; ni bureau, ni Secure Boot, ni matériel réel.
+name: Systèmes réels (machines virtuelles)
+
+on:
+  push:
+    branches: [main, "version/**"]
+    paths: ["Config*.sh", "tests/vm.sh", "tests/real-vm.sh", ".github/workflows/real-vm.yml"]
+  schedule:
+    - cron: "31 3 * * 0"     # chaque dimanche à 03:31 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vm-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  machine:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: AlmaLinux 10
+            image: https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2
+            sums: https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/CHECKSUM
+          - name: Rocky Linux 9
+            image: https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2
+            sums: https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2.CHECKSUM
+          - name: Fedora 45
+            image: https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-*.x86_64.qcow2
+            sums: BASE/Fedora-Cloud-45-*-x86_64-CHECKSUM
+            fw: uefi
+          - name: Amazon Linux 2023
+            image: https://cdn.amazonlinux.com/al2023/os-images/latest/kvm/al2023-kvm-*-x86_64.xfs.gpt.qcow2
+            sums: BASE/SHA256SUMS
+          - name: Debian 13
+            image: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
+            sums: https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS
+          - name: Ubuntu 24.04
+            image: https://cloud-images.ubuntu.com/releases/24.04/release/ubuntu-24.04-server-cloudimg-amd64.img
+            sums: https://cloud-images.ubuntu.com/releases/24.04/release/SHA256SUMS
+          - name: Ubuntu 26.04
+            image: https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img
+            sums: https://cloud-images.ubuntu.com/releases/26.04/release/SHA256SUMS
+          - name: openSUSE Leap 16.1
+            image: https://download.opensuse.org/distribution/leap/16.1/appliances/Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2
+            sums: https://download.opensuse.org/distribution/leap/16.1/appliances/Leap-16.1-Minimal-VM.x86_64-Cloud.qcow2.sha256
+          - name: Proxmox VE 9
+            image: https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2
+            sums: https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS
+            extra: proxmox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Préparer KVM
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y qemu-system-x86 qemu-utils ovmf cloud-image-utils socat >/dev/null
+      - name: Essai dans une machine virtuelle
+        env:
+          IMAGE: ${{ matrix.image }}
+          SUMS: ${{ matrix.sums }}
+          FW: ${{ matrix.fw || 'bios' }}
+          EXTRA: ${{ matrix.extra }}
+        run: tests/vm.sh "$IMAGE" "$SUMS" "$GITHUB_SHA" "$FW" "$EXTRA"

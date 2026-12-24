@@ -1,8 +1,12 @@
-# Vérification automatique des quatre scripts à chaque envoi (push) et demande de fusion.
+# Vérification automatique des cinq scripts à chaque envoi (push) et demande de fusion.
 #  - shellcheck-et-simulation : analyse ShellCheck (version figée) puis banc de test
 #    complet en simulation (tests/run-tests.sh), sans root, sur Ubuntu.
 #  - bash-4-2 : même banc de test dans un conteneur CentOS 7, pour vérifier que le
 #    script reste compatible avec le bash d'EL7 (4.2).
+#  - attaques : clés falsifiées, valeurs hostiles, puis contrôle des workflows eux-mêmes
+#    (actionlint, zizmor) et des liens de la documentation.
+# Ces trois vérifications sont exigées pour fusionner dans main (.github/regles/main.json) :
+# changer le nom d'un job impose de changer aussi cette règle.
 # Aucun job ne modifie de système réel : le script tourne toujours en simulation (-n).
 # Actions épinglées par empreinte de commit (version en commentaire) : une étiquette
 # déplacée ne peut pas changer le code exécuté ; Dependabot les met à jour.
@@ -10,6 +14,7 @@ name: Tests
 
 on:
   push:
+    branches: ["**"]          # pas les étiquettes : la publication relance elle-même les bancs
   pull_request:
   workflow_dispatch:        # lancement manuel depuis l'onglet Actions
 
@@ -24,6 +29,7 @@ jobs:
   shellcheck-et-simulation:
     name: ShellCheck et simulation
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       SHELLCHECK_VERSION: v0.11.0
       # Somme publiée par GitHub pour shellcheck-v0.11.0.linux.x86_64.tar.xz
@@ -65,6 +71,7 @@ jobs:
   bash-4-2:                 # identifiant sans point (règle de GitHub Actions)
     name: bash 4.2 (CentOS 7)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,3 +83,43 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src centos:7 \
             bash -c 'bash --version | head -n 1 && useradd -m testeur && su testeur -c "bash /src/tests/run-tests.sh && bash /src/tests/run-tests-linux.sh" && bash /src/tests/run-tests-linux.sh --root'
+
+  attaques-et-chaine:
+    name: Attaques et chaîne GitHub
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      # Somme publiée par le projet pour actionlint_1.7.12_linux_amd64.tar.gz
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Attaques simulées (clés falsifiées, valeurs hostiles, fichiers piégés)
+        run: tests/run-tests-securite.sh
+
+      - name: Code commun, empreintes et liens de la documentation
+        run: |
+          outils/commun.sh --verifier
+          outils/empreintes.sh --verifier
+          outils/liens.py
+
+      - name: Forme des workflows (actionlint, somme de contrôle vérifiée)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+      # Le jeton, en lecture seule, permet de vérifier que chaque empreinte d'action existe
+      # vraiment dans son projet et correspond à la version écrite en commentaire.
+      - name: Sécurité des workflows (zizmor, exigence maximale)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/outils"
+          "$RUNNER_TEMP/outils/bin/pip" install -q --require-hashes --no-deps -r .github/outils/requirements.txt
+          "$RUNNER_TEMP/outils/bin/zizmor" --persona pedantic --no-progress .github

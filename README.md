@@ -6,6 +6,7 @@
 [![Debian et Ubuntu](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-deb.yml)
 [![SUSE et openSUSE](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-suse.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-suse.yml)
 [![BSD](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-bsd.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-bsd.yml)
+[![Machines virtuelles](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-vm.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/real-vm.yml)
 [![Conteneurs](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/conteneurs.yml/badge.svg)](https://github.com/Piq21max/scriptEnterprise-Linux/actions/workflows/conteneurs.yml)
 
 Configurer une machine fraîchement installée, quel que soit son système : proxy, dépôts, mises à jour, applications, versions de logiciels, pare-feu, firmware, outils de l'hyperviseur.
@@ -27,7 +28,7 @@ flowchart LR
 
 ```bash
 V=v2026.12.1
-S=26113b69993220ca21b3d664918ba43a82c47cce113e59d56e5fa8616f1a88a7
+S=b79a7066bfd957066fbae6c2055c7e6a439b37afdd9d53a75a591dd835461212
 curl -fO "https://raw.githubusercontent.com/Piq21max/scriptEnterprise-Linux/$V/ConfigLinux.sh"
 echo "$S  ConfigLinux.sh" | sha256sum -c -       # doit répondre « OK » (ou « Réussi »)
 
@@ -129,7 +130,7 @@ Aide du lanceur : `--help`. Aide complète du script adapté à la machine : `--
 
 - Sur Linux, aucun script n'est lancé si son empreinte SHA-256 n'est pas celle inscrite dans le lanceur, qu'il vienne d'Internet ou d'une clé USB. Sur BSD, vous comparez vous-même l'empreinte (démarrage rapide).
 - Il est vérifié puis exécuté depuis un dossier privé, avec un environnement remis à zéro.
-- Les téléchargements se font en HTTPS, certificat contrôlé ; les dépôts ajoutés sont signés. Exception : NetBSD ne signe pas ses paquets, HTTPS est alors imposé.
+- Les téléchargements se font en HTTPS, certificat contrôlé ; les dépôts ajoutés sont signés, et la clé de chaque éditeur est comparée à une empreinte connue. Exception : NetBSD ne signe pas ses paquets, HTTPS est alors imposé.
 - Le mot de passe du proxy n'est jamais écrit sur disque, affiché, ni visible dans la liste des processus. Exception, sur RHEL seulement : voir [SECURITY.md](SECURITY.md).
 - SELinux et AppArmor ne sont jamais assouplis.
 
@@ -137,12 +138,13 @@ Aide du lanceur : `--help`. Aide complète du script adapté à la machine : `--
 
 ## Vérifications
 
-À chaque modification, GitHub analyse les scripts (ShellCheck), déroule plus de 600 contrôles simulés, puis fait des essais réels :
+À chaque modification, GitHub analyse les scripts (ShellCheck), déroule plus de 700 contrôles simulés, attaques comprises, puis fait des essais réels :
 
-- **Linux** : dans les images officielles des distributions, avec installation des paquets et réseau isolé derrière un proxy ;
-- **BSD** : dans six machines virtuelles, pare-feu et redémarrage compris.
+- **Linux** : installation dans 34 conteneurs officiels, et dans neuf machines virtuelles avec pare-feu, SELinux ou AppArmor, attaque sur SSH et redémarrage ;
+- **BSD** : installation dans six machines virtuelles, pare-feu et redémarrage compris ;
+- **clés des éditeurs** : comparées deux fois par semaine à celles que les scripts acceptent.
 
-Un conteneur Linux n'a ni systemd actif, ni pare-feu, ni SELinux : ces points restent à **[valider sur machine virtuelle](docs/validation-vm.md)** avant tout déploiement.
+L'assistant, les postes avec bureau et votre propre hyperviseur restent à **[valider à la main](docs/validation-vm.md)** avant tout déploiement.
 
 ## Documentation
 
