@@ -1532,8 +1532,7 @@ app_reseau() {
 }
 # ssh_ports : ports où sshd écoute, et celui de la session en cours.
 ssh_ports() {
-  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
-    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+  { sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION##* }"; } | grep -xE '[0-9]{1,5}' | sort -un
 }
 # Fail2ban : protection SSH. Sans rsyslog (Debian 12 et suivantes), lecture du journal systemd.
 app_fail2ban() {

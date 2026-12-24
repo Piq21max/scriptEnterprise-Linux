@@ -332,13 +332,19 @@ key_fetch() {
   curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
   key_verify "$t" "$1" "$2" "$3"
 }
+# rpm_import FICHIER : la base rpm peut être verrouillée un instant par une autre commande.
+rpm_import() {
+  local i
+  for i in 1 2 3; do rpm --import "$1" 2>/dev/null && return 0; sleep 4; done
+  run rpm --import "$1"
+}
 # import_key URL... : clés contrôlées, puis ajoutées au trousseau rpm.
 import_key() {
   local u k
   for u in "$@"; do
     if (( DRY_RUN )); then info "[simulation] clé contrôlée puis importée : $u"; continue; fi
     command -v gpg >/dev/null 2>&1 || pkg_install "$GPG_PKG"
-    mktmp k && key_fetch "$u" "$k" --armor && run rpm --import "$k" || return 1
+    mktmp k && key_fetch "$u" "$k" --armor && rpm_import "$k" || return 1
   done
 }
 # flathub_add : dépôt Flathub, après contrôle de la clé contenue dans son fichier.
@@ -1241,8 +1247,7 @@ app_reseau() {
 }
 # ssh_ports : ports où sshd écoute, et celui de la session en cours.
 ssh_ports() {
-  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
-    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+  { sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION##* }"; } | grep -xE '[0-9]{1,5}' | sort -un
 }
 app_fail2ban() {
   local ports; ports=$(ssh_ports | paste -sd, -)       # sans cela, seul le port 22 serait bloqué

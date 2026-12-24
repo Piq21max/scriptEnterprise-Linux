@@ -556,12 +556,18 @@ key_fetch() {
   key_verify "$t" "$1" "$2" "$3"
 }
 
+rpm_import() {
+  local i
+  for i in 1 2 3; do rpm --import "$1" 2>/dev/null && return 0; sleep 4; done
+  run rpm --import "$1"
+}
+
 import_key() {
   local u k
   for u in "$@"; do
     if (( DRY_RUN )); then info "[simulation] clé contrôlée puis importée : $u"; continue; fi
     command -v gpg >/dev/null 2>&1 || pkg_install "$GPG_PKG"
-    mktmp k && key_fetch "$u" "$k" --armor && run rpm --import "$k" || return 1
+    mktmp k && key_fetch "$u" "$k" --armor && rpm_import "$k" || return 1
   done
 }
 
@@ -575,8 +581,7 @@ flathub_add() {
 }
 
 ssh_ports() {
-  { sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }'
-    [[ -n $SSH_CONNECTION ]] && awk '{ print $4 }' <<<"$SSH_CONNECTION"; } | grep -xE '[0-9]{1,5}' | sort -un
+  { sshd -T 2>/dev/null | sed -n 's/^port //p'; echo "${SSH_CONNECTION##* }"; } | grep -xE '[0-9]{1,5}' | sort -un
 }
 
 fail2ban_check() {

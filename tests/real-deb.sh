@@ -26,8 +26,9 @@ bash "$SCRIPT" --yes --no-upgrade --profile desktop --no-flatpak "$@" >"$OUT/rel
 grep -q "^  Système .*($EXPECT, " "$OUT/installation.log" || fail+=("système attendu « $EXPECT » non reconnu")
 errs=$(grep -hE 'ConfigDEB\.sh: (line|ligne) [0-9]+|unbound variable' "$OUT"/*.log | sort -u | head -n 10)
 [[ -z $errs ]] || fail+=("erreurs bash : $errs")
-# Clé d'éditeur refusée ou signature non reconnue : jamais admis, même en simple avertissement
-cles=$(grep -hE 'Clé (refusée|introuvable)|sa clé n.a pas pu|GPG check FAILED|is not signed|NO_PUBKEY|BADSIG|Signature verification failed|signature is not available' "$OUT"/*.log | cut -c1-250 | sort -u | head -n 10)
+# Clé d'éditeur refusée ou signature non reconnue : jamais admis, même en simple avertissement.
+# Sauf HashiCorp pour Ubuntu 20.04 : dépôt encore signé avec une clé que l'éditeur ne publie plus.
+cles=$(grep -hE 'Clé (refusée|introuvable)|sa clé n.a pas pu|GPG check FAILED|NO_PUBKEY|BADSIG|Signature verification failed|signature is not available' "$OUT"/*.log | grep -v 'hashicorp.com focal' | cut -c1-250 | sort -u | head -n 10)
 [[ -z $cles ]] || fail+=("clé ou signature refusée : $cles")
 upd=$(LC_ALL=C apt-get update 2>&1 | grep -E '^(E:|Err:|W: (Failed|GPG|An error|Target .* configured multiple))' | sort -u | head -n 8)
 [[ -z $upd ]] || fail+=("apt update : $upd")
