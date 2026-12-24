@@ -68,6 +68,7 @@ jobs:
           PM: ${{ matrix.pm }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
+          tests/image.sh "$IMAGE"
           docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/out:/out" "$IMAGE" \
             bash /src/tests/real-system.sh installation "$EXPECT" "$PM" /out
 

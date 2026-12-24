@@ -81,6 +81,7 @@ jobs:
       # le dépôt est extrait sur l'hôte puis monté dans le conteneur.
       - name: Banc de test sous bash 4.2 (CentOS 7)
         run: |
+          tests/image.sh centos:7
           docker run --rm -v "$PWD:/src:ro" -w /src centos:7 \
             bash -c 'bash --version | head -n 1 && useradd -m testeur && su testeur -c "bash /src/tests/run-tests.sh && bash /src/tests/run-tests-linux.sh" && bash /src/tests/run-tests-linux.sh --root'
 

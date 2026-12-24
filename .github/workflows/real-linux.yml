@@ -47,6 +47,7 @@ jobs:
           WANT: ${{ matrix.want }}
           PREP: ${{ matrix.prep }}
         run: |
+          tests/image.sh "$IMAGE"
           docker run --rm -v "$PWD:/src:ro" -e WANT="$WANT" -e REF="$GITHUB_SHA" -e PREP="${PREP:-true}" "$IMAGE" \
             bash -c 'eval "$PREP" >/dev/null 2>&1 || echo "préparation en échec"; bash /src/tests/real-linux.sh "$WANT" "$REF"'
 
@@ -71,6 +72,7 @@ jobs:
           PREP: ${{ matrix.prep }}
           PROXY_PASS: 'Essai "2026" \ é='      # mot de passe d'essai, sans valeur
         run: |
+          tests/image.sh "$IMAGE"
           docker run --name prep "$IMAGE" bash -c "$PREP" >/dev/null 2>&1
           docker commit prep essai:local >/dev/null
           docker network create --internal isole >/dev/null
