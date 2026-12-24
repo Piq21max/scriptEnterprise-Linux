@@ -3,7 +3,7 @@
 # Construire depuis le dossier conteneurs/ :
 #   docker build -f ubi/Dockerfile -t mon-app:1.0 .        (ou podman build)
 # Image de base figée par version et par empreinte ; Dependabot propose les suivantes.
-FROM registry.access.redhat.com/ubi10/ubi-minimal:10.2@sha256:f0c7b9ae9914fcf183e7c36fc46864903c2d2caf3af327421913ae54b3d29e94
+FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3@sha256:370f1ad9dd0476c032fd13e8d62804ae1d076721300eaa28146ca4c9a9fe0686
 
 # update : correctifs parus depuis la publication de l'image
 RUN microdnf -y update && microdnf -y install --nodocs --setopt=install_weak_deps=0 python3 shadow-utils \
