@@ -175,5 +175,6 @@ done
 mut=$(grep -hE 'STUB> (apt-get|apt-mark|dpkg|ufw|add-apt-repository|gpg|pro|systemctl (enable|disable|start|stop|daemon-reload)|flatpak (install|update|remote-(add|modify)))' "$WORK"/*.log | grep -vE 'ufw status|--help' | sort -u)
 if [[ -z $mut ]]; then ok "simulation : aucun appel modifiant le système"; else ko "appels réels : $mut"; fi
 if [[ -z $(ls -A "$WORK/apt/sources.list.d") ]]; then ok "simulation : aucun fichier écrit"; else ko "fichiers écrits en simulation"; fi
+if "$HERE/cles_demandees.sh" "$WORK"; then ok "toute clé demandée a une empreinte connue"; else ko "clé sans empreinte"; fi
 echo; echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
 (( FAIL == 0 ))

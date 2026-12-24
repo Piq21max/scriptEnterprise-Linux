@@ -48,8 +48,8 @@ expect sles157 'SUSEConnect -p sle-module-containers/15.7/x86_64'
 expect sles157 'SUSEConnect -p PackageHub/15.7/x86_64'
 expect sles161 'SUSEConnect -p PackageHub/16.1/x86_64'
 expect sles161 'sle-module|packman' absent
-expect sles157 'config/sles/15/prod.repo'
-expect leap161 'config/opensuse/16/prod.repo'
+expect sles157 'contrôlée puis importée : https://packages.microsoft.com/keys/microsoft.asc'
+expect leap161 'contrôlée puis importée : https://packages.microsoft.com/keys/microsoft-2025.asc'
 expect leap161 'écriture de .*packman.repo'
 expect leap161 'patch --with-interactive --category security|update --auto-agree'
 expect leap161 'addlock kernel-\*'
@@ -117,5 +117,6 @@ if [[ $(grep -c 'category security' "$WORK/maj") == 2 ]] && grep -q 'shutdown -r
 mut=$(grep -hE 'STUB> (zypper|SUSEConnect|systemctl|firewall-(offline-)?cmd|flatpak (install|update|remote-(add|modify)))' "$WORK"/*.log | grep -vE -- '--help|--get-default-zone' | sort -u)
 if [[ -z $mut ]]; then ok "simulation : aucun appel modifiant le système"; else ko "appels réels : $mut"; fi
 if [[ -z $(ls -A "$WORK/repos.d") ]]; then ok "simulation : aucun fichier écrit"; else ko "fichiers écrits en simulation"; fi
+if "$HERE/cles_demandees.sh" "$WORK"; then ok "toute clé demandée a une empreinte connue"; else ko "clé sans empreinte"; fi
 echo; echo "Résultat : $PASS réussi(s), $FAIL échec(s)."
 (( FAIL == 0 ))

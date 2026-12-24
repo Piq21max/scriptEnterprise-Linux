@@ -145,6 +145,12 @@ readonly SYSFS_DMI=${SYSFS_DMI:-/sys/class/dmi/id}      # fabricant et modèle (
 readonly CONTAINER_FLAGS=${CONTAINER_FLAGS:-/run/.containerenv:/.dockerenv}   # témoins d'un conteneur
 readonly PM_CONF_FILES=${PM_CONF_FILES:-/etc/dnf/dnf.conf:/etc/yum.conf}   # proxy déjà enregistré
 readonly MS_KEY=https://packages.microsoft.com/keys/microsoft.asc
+readonly MS_KEY2=https://packages.microsoft.com/keys/microsoft-2025.asc     # RHEL 10, Fedora 43 et suivants
+readonly EPEL_KEY=https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-   # suivi de la version d'EL
+readonly REMI_KEY=https://rpms.remirepo.net/RPM-GPG-KEY-remi                # suivi d'une année, sauf EL7
+readonly FUSION_KEY='https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion'
+readonly PGDG_KEY=https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY
+readonly KEY_DIR=/etc/pki/rpm-gpg GPG_PKG=gnupg2
 # Catalogue des applications et dépôts complémentaires (proposés selon le système)
 readonly APP_KEYS=(chrome edge brave vscode intune office remmina vlc keepassxc nvidia
                    podman docker hashicorp grafana netdata gh elrepo admin reseau fail2ban)
@@ -238,10 +244,10 @@ pm_init() {
       PM=dnf; PM_TOOLS=dnf-plugins-core; AUTOSEC_PKG=dnf-automatic; AUTOSEC_UNIT=dnf-automatic.timer
       SKIP=(--skip-broken)
     fi
-    PMC=(dnf -y --setopt=skip_if_unavailable=True); PM_CONF=/etc/dnf/dnf.conf
+    PMC=(dnf -y --setopt=skip_if_unavailable=True --setopt=localpkg_gpgcheck=1); PM_CONF=/etc/dnf/dnf.conf
   else
     PM=yum; PM_TOOLS=yum-utils; AUTOSEC_PKG=yum-cron; AUTOSEC_UNIT=yum-cron
-    SKIP=(--skip-broken); PMC=(yum -y --setopt=skip_if_unavailable=1); PM_CONF=/etc/yum.conf
+    SKIP=(--skip-broken); PMC=(yum -y --setopt=skip_if_unavailable=1 --setopt=localpkg_gpgcheck=1); PM_CONF=/etc/yum.conf
   fi
 }
 yum_config_manager() { yum-config-manager "$@" >/dev/null; }      # yum-config-manager est très bavard
@@ -368,13 +374,142 @@ has_gpu() {
   done
   return 1
 }
+# ---- Clés de signature des éditeurs --------------------------------------------
+# key_prints URL : empreintes des clés acceptées à cette adresse. Toute autre clé est
+# refusée : un site d'éditeur piraté, ou un proxy qui ouvre le HTTPS, ne peut pas faire
+# installer un paquet falsifié. Chaque empreinte vient de deux sources (ADR-013) ;
+# outils/cles.sh signale chaque semaine les changements.
+key_prints() {
+  case $1 in
+    https://packages.microsoft.com/keys/microsoft.asc) echo BC528686B50D79E339D3721CEB3E94ADBE1229CF ;;
+    https://packages.microsoft.com/keys/microsoft-2025.asc) echo AA86F75E427A19DD33346403EE4D7792F748182B ;;
+    https://dl.google.com/linux/linux_signing_key.pub) echo EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 ;;
+    https://download.docker.com/linux/centos/gpg|https://download.docker.com/linux/rhel/gpg|https://download.docker.com/linux/fedora/gpg)
+      echo 060A61C51B558A7F742B77AAC52FEB6B621E9F35 ;;
+    https://download.docker.com/linux/debian/gpg|https://download.docker.com/linux/ubuntu/gpg)
+      echo 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ;;
+    https://rpm.releases.hashicorp.com/gpg|https://apt.releases.hashicorp.com/gpg)
+      echo D55C0D1AC78A8D8126CB631CFC9CA96ACA026560 ;;
+    https://cli.github.com/packages/githubcli-archive-keyring.asc|https://cli.github.com/packages/githubcli-archive-keyring.gpg)
+      echo 2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325 ;;
+    https://rpm.grafana.com/gpg.key|https://apt.grafana.com/gpg.key) echo B53AE77BADB630A683046005963FA27710458545 ;;
+    https://repository.netdata.cloud/netdatabot.gpg.key) echo 6E155DC153906B73765A74A99DD4A74CECFA8F4F ;;
+    https://brave-browser-rpm-release.s3.brave.com/brave-core.asc|https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg)
+      echo DBF1A116C220B8C7164F98230686B78420038257 47D32A74E9A9E013A4B4926C68D513D36A73CD96 B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0 ;;
+    https://packages.adoptium.net/artifactory/api/gpg/key/public) echo 3B04D753C9050D9A5D343F39843C48A565F8F04B ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-7) echo 91E97D7C4A5E96F17F3E888F6A2FAEA2352C64E5 ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-8) echo 94E279EB8D8F25B21810ADF121EA45AB2F86D6A1 ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9) echo FF8AD1344597106ECE813B918A3872BF3228467C ;;
+    https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-10) echo 7D8D15CBFC4E62688591FB2633D98517E37ED158 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi) echo 1EE04CCE88A4AE4AA29A5DF5004E6F4700F97F56 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2018) echo 6B38FEA7231F87F52B9CA9D8555097595F11735A ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2021) echo B1ABF71E14C9D74897E198A8B19527F1478F8947 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2024) echo CF1DF0057CE85DFF5B2F2A37C2FD3B2C2A0948E4 ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2025) echo 83833E4687A4AA03B6AC94F2061566968F1F4B2D ;;
+    https://rpms.remirepo.net/RPM-GPG-KEY-remi2026) echo 2E375FE24EDFF0F2E0D8E165ED5B58C5BEFA00E2 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-7') echo DB9A9A57CAFD23DA3A88792F758B3D18F5CF6C1E ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-7') echo C3FAF3A96B39858391EDD8D9C8F76DF1A3108F6C ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-8') echo 837935CD19E123AA7F8A8E69979F0C69158B3811 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-8') echo CF9FD59F61D6612146CDAC8E14B6792DBDDA8475 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-9') echo EDC00FE7418C9DF7EF4991A47403EA33296458F3 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-9') echo BB24128A4BB3C3352C0B75A2E4174E6BAAB212EA ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-el-10') echo 5FC4AE73FC2B08B9DFE7EB990C8489D8DB85DDD7 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-el-10') echo 06DEE60AC32C1F081BD547DBF447105D1BC7B804 ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-free-fedora-2020') echo E9A491A3DE247814E7E067EAE06F8ECDD651FF2E ;;
+    'https://rpmfusion.org/keys?action=AttachFile&do=get&target=RPM-GPG-KEY-rpmfusion-nonfree-fedora-2020') echo 79BDB88F9BBF73910FD4095B6A2AF96194843C65 ;;
+    https://www.elrepo.org/RPM-GPG-KEY-elrepo.org) echo 96C0104F631547311E0BB1AE309BC305BAADAE52 ;;
+    https://www.elrepo.org/RPM-GPG-KEY-v2-elrepo.org) echo B8A755874DA240C9DAC4E71551600989EAA31D4A ;;
+    https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL|https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-Fedora)
+      echo D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20 ;;
+    https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-AARCH64-RHEL) echo B031F89FC983E98262906B6E177B343BB9738825 ;;
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc) echo B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8 ;;
+    https://packages.sury.org/php/apt.gpg) echo 15058500A0235D97F5D10063B188E2B695BD4743 ;;
+    https://deb.nodesource.com/gpgkey/nodesource.gpg.key) echo 6F71F525282841EEDAF851B42F59B5F99B1BE0B4 ;;
+    https://deb.freexian.com/extended-lts/archive-key.gpg) echo AB597C4F6F3380BD4B2BEBC2A07310D369055D5A ;;
+    'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xB8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6') echo B8DC7E53946656EFBCE4C1DD71DAEAAB4AD4CAB6 ;;
+    'https://keyserver.ubuntu.com/pks/lookup?op=get&options=mr&search=0xF23C5A6CF475977595C89F51BA6932366A755776') echo F23C5A6CF475977595C89F51BA6932366A755776 ;;
+    https://ftp.gwdg.de/pub/linux/misc/packman/suse/*/Essentials/repodata/repomd.xml.key) echo F8875B880D518B6B8C530D1345A1D0671ABD1AFB ;;
+    https://dl.flathub.org/repo/flathub.flatpakrepo) echo 6E5C05D979C76DAF93C081354184DD4D907A7CAE ;;
+  esac
+}
+# key_read FICHIER DOSSIER : « empreinte état » de chaque clé principale, lue dans un trousseau provisoire.
+key_read() {
+  gpg --batch --quiet --homedir "$2" --import "$1" >/dev/null 2>&1
+  gpg --batch --homedir "$2" --with-colons --fingerprint 2>/dev/null |
+    awk -F: '$1 == "pub" { v = $2; p = 1 } $1 == "fpr" && p { print $10, (v ~ /^[er]/ ? "expirée" : "valable"); p = 0 }'
+}
+# key_verify FICHIER URL SORTIE [--armor] : une seule clé inconnue fait tout refuser. SORTIE
+# reçoit les clés relues par gpg, jamais le fichier d'origine : il pourrait contenir en plus
+# une clé que gpg ne sait pas lire mais que rpm accepterait. Clés expirées : laissées de côté.
+key_verify() {
+  local want h f etat n=0 rc=0
+  want=" $(key_prints "$2") "
+  [[ $want != "  " ]] || { warn "Clé refusée : $2 n'est pas dans la liste des clés connues."; return 1; }
+  command -v gpg >/dev/null 2>&1 || { warn "Clé refusée : gpg est absent, contrôle impossible ($2)."; return 1; }
+  h=$(mktemp -d) || return 1
+  chmod 700 "$h"; : > "$3"
+  while read -r f etat; do
+    if [[ $want != *" $f "* ]]; then
+      warn "Clé refusée : empreinte $f inconnue ($2). Fichier falsifié, ou nouvelle clé de l'éditeur : voir s'il existe une version plus récente de ce script."
+      rc=1; break
+    fi
+    [[ $etat == valable ]] || continue
+    # shellcheck disable=SC2086  # $4 : --armor ou rien
+    gpg --batch --homedir "$h" $4 --export "$f" >> "$3" 2>/dev/null && n=$((n + 1))
+  done < <(key_read "$1" "$h")
+  rm -rf -- "$h"
+  if (( rc == 0 && n == 0 )); then warn "Clé refusée : aucune clé valable à cette adresse ($2)."; rc=1; fi
+  (( rc == 0 )) || : > "$3"
+  return "$rc"
+}
+# key_fetch URL SORTIE [--armor] : télécharge une clé (HTTPS seulement), puis la contrôle.
+key_fetch() {
+  local t; mktmp t || return 1
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 -o "$t" "$1" || { warn "Clé introuvable : $1"; return 1; }
+  key_verify "$t" "$1" "$2" "$3"
+}
+# import_key URL... : clés contrôlées, puis ajoutées au trousseau rpm.
+import_key() {
+  local u k
+  for u in "$@"; do
+    if (( DRY_RUN )); then info "[simulation] clé contrôlée puis importée : $u"; continue; fi
+    command -v gpg >/dev/null 2>&1 || pkg_install "$GPG_PKG"
+    mktmp k && key_fetch "$u" "$k" --armor && run rpm --import "$k" || return 1
+  done
+}
+# flathub_add : dépôt Flathub, après contrôle de la clé contenue dans son fichier.
+flathub_add() {
+  local u=https://dl.flathub.org/repo/flathub.flatpakrepo t k v
+  if (( DRY_RUN )); then run flatpak remote-add --if-not-exists flathub "$u"; return 0; fi
+  mktmp t && mktmp k && mktmp v || return 1
+  curl -q -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 60 -o "$t" "$u" || { warn "Flathub inaccessible : $u"; return 1; }
+  sed -n 's/^GPGKey=//p' "$t" | base64 -d > "$k" 2>/dev/null
+  key_verify "$k" "$u" "$v" && run flatpak remote-add --if-not-exists --from flathub "$t"
+}
+# repo_key IDENTIFIANT URL : clé d'un dépôt ajouté par ce script. Pendant cette exécution, dnf
+# ne lit que la copie contrôlée ; l'adresse de l'éditeur reste dans le fichier du dépôt, pour
+# que ses changements de clé ne bloquent pas plus tard les mises à jour du système entier.
+repo_key() {
+  local f="$KEY_DIR/RPM-GPG-KEY-configel-$1"
+  if (( DRY_RUN )); then info "[simulation] clé contrôlée puis importée : $2"; return 0; fi
+  if [[ ! -s $f ]]; then                             # déjà contrôlée par une exécution précédente
+    command -v gpg >/dev/null 2>&1 || pkg_install "$GPG_PKG"
+    local k; mktmp k && key_fetch "$2" "$k" --armor || return 1
+    mkdir -p "$KEY_DIR" && install -m 644 "$k" "$f" && run rpm --import "$f" || return 1
+  fi
+  PMC+=("--setopt=$1.gpgkey=file://$f")
+}
 # Installe un paquet de définition de dépôt seulement s'il manque, puis vérifie
 # que les dépôts actifs qu'il déclare répondent (repo_check).
-# ensure_release "<paquet(s) à vérifier>" <arguments de install...>
+# ensure_release "<paquet(s) à vérifier>" "<clés à importer avant>" <arguments de install...>
+# Les clés sont nécessaires pour un paquet donné par adresse : PMC contient
+# localpkg_gpgcheck=1, sans quoi dnf installerait un tel paquet sans contrôler sa signature.
 ensure_release() {
-  local check=$1; shift
+  local check=$1 keys=$2; shift 2
   # shellcheck disable=SC2086  # découpage voulu : plusieurs noms possibles
   if installed $check; then info "Déjà présent : $check"; return 0; fi
+  # shellcheck disable=SC2086  # découpage voulu : plusieurs adresses
+  [[ -z $keys ]] || import_key $keys || return 1
   run "${PMC[@]}" install "$@" || return 1
   # shellcheck disable=SC2086
   release_check $check
@@ -1583,20 +1718,10 @@ app_hint() {
 # add_repo ID FICHIER CONTENU : crée le dépôt s'il n'existe pas ; s'il existe déjà sous
 # cet identifiant (ex. google-chrome fourni par Fedora), l'active simplement.
 add_repo() {    # add_repo identifiant fichier contenu
+  local k; k=$(sed -n 's|^gpgkey=\(https://.*\)|\1|p' <<<"$3")
+  repo_key "$1" "$k" || { warn "Dépôt $1 non ajouté : sa clé n'a pas pu être contrôlée."; return 1; }
   if grep -qxF -- "$1" <<<"$(known_repos)"; then pm_enable "$1"; return; fi
   write_file "/etc/yum.repos.d/$2" "$3" 644 && repo_check "$1"
-}
-# pm_addrepo URL FICHIER : ajoute le fichier .repo publié par l'éditeur (Docker, Brave...).
-pm_addrepo() {  # pm_addrepo URL nom_du_fichier
-  if [[ -f /etc/yum.repos.d/$2 ]]; then info "Dépôt déjà présent : $2"; return 0; fi
-  case $PM in
-    dnf5) run dnf config-manager addrepo --from-repofile="$1" ;;
-    dnf)  run dnf config-manager --add-repo "$1" ;;
-    yum)  run yum_config_manager --add-repo "$1" ;;
-  esac || return 1
-  local ids=()
-  mapfile -t ids < <(repo_ids_in "/etc/yum.repos.d/$2")
-  (( ${#ids[@]} == 0 )) || repo_check "${ids[@]}"
 }
 # ---- Installateurs : une fonction app_<clé> par entrée du catalogue ----------
 # Script relançable : un logiciel déjà présent est détecté et sauté, ou son
@@ -1608,7 +1733,7 @@ name=google-chrome
 baseurl=https://dl.google.com/linux/chrome/rpm/stable/x86_64
 enabled=1
 gpgcheck=1
-gpgkey=https://dl.google.com/linux/linux_signing_key.pub"
+gpgkey=https://dl.google.com/linux/linux_signing_key.pub" || return 0
   run "${PMC[@]}" install google-chrome-stable
 }
 app_edge() {
@@ -1619,7 +1744,7 @@ name=microsoft-edge
 baseurl=https://packages.microsoft.com/yumrepos/edge/
 enabled=1
 gpgcheck=1
-gpgkey=$MS_KEY"
+gpgkey=$MS_KEY" || return 0
   run "${PMC[@]}" install microsoft-edge-stable
 }
 app_vscode() {
@@ -1631,7 +1756,7 @@ enabled=1
 autorefresh=1
 type=rpm-md
 gpgcheck=1
-gpgkey=$MS_KEY"
+gpgkey=$MS_KEY" || return 0
   run "${PMC[@]}" install code
 }
 # Intune (RHEL 9/10) : Edge + dépôt Microsoft propre à la version (clé différente en 10).
@@ -1644,14 +1769,14 @@ name=Microsoft prod - RHEL 10
 baseurl=https://packages.microsoft.com/rhel/10/prod
 enabled=1
 gpgcheck=1
-gpgkey=https://packages.microsoft.com/rhel/10/prod/repodata/repomd.xml.key"
+gpgkey=$MS_KEY2" || return 0
   else
     add_repo "microsoft-rhel$EL.0-prod" "microsoft-rhel$EL.0-prod.repo" "[microsoft-rhel$EL.0-prod]
 name=Microsoft prod - RHEL $EL
 baseurl=https://packages.microsoft.com/yumrepos/microsoft-rhel$EL.0-prod
 enabled=1
 gpgcheck=1
-gpgkey=$MS_KEY"
+gpgkey=$MS_KEY" || return 0
   fi
   run "${PMC[@]}" install intune-portal && \
     note "Intune : l'utilisateur inscrit ensuite le poste depuis l'application « Microsoft Intune » (session GNOME)."
@@ -1679,32 +1804,48 @@ app_docker() {
   local d=rhel
   [[ $FAMILY == fedora ]] && d=fedora
   [[ $FAMILY == centos || $FAMILY == clone ]] && d=centos
-  pm_addrepo "https://download.docker.com/linux/$d/docker-ce.repo" docker-ce.repo
+  add_repo docker-ce-stable docker-ce.repo "[docker-ce-stable]
+name=Docker CE Stable - \$basearch
+baseurl=https://download.docker.com/linux/$d/\$releasever/\$basearch/stable
+enabled=1
+gpgcheck=1
+gpgkey=https://download.docker.com/linux/$d/gpg" || return 0
   if run "${PMC[@]}" install --allowerasing docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
     svc_enable docker
     note "Docker : ajouter les comptes autorisés au groupe docker (usermod -aG docker <compte>) ; ce groupe donne l'équivalent d'un accès root."
   fi
 }
 app_hashicorp() {
-  local d=RHEL
-  [[ $FAMILY == fedora ]] && d=fedora
-  [[ $FAMILY == amzn || $FAMILY == al2023 ]] && d=AmazonLinux
-  pm_addrepo "https://rpm.releases.hashicorp.com/$d/hashicorp.repo" hashicorp.repo
-  if [[ $FAMILY == al2023 ]] && grep -qs 'releasever' /etc/yum.repos.d/hashicorp.repo; then     # publié sous « latest » seulement
-    # shellcheck disable=SC2016  # $releasever est une variable de dnf
-    run sed -i 's/\$releasever/latest/g' /etc/yum.repos.d/hashicorp.repo
-  fi
+  local d="RHEL/\$releasever"
+  [[ $FAMILY == fedora ]] && d="fedora/\$releasever"
+  [[ $FAMILY == amzn || $FAMILY == al2023 ]] && d=AmazonLinux/latest
+  add_repo hashicorp hashicorp.repo "[hashicorp]
+name=HashiCorp Stable - \$basearch
+baseurl=https://rpm.releases.hashicorp.com/$d/\$basearch/stable
+enabled=1
+gpgcheck=1
+gpgkey=https://rpm.releases.hashicorp.com/gpg" || return 0
   info "Dépôt HashiCorp prêt : installer ensuite terraform, vault, packer... selon le besoin."
 }
 app_gh() {
-  [[ $FAMILY == fedora ]] || pm_addrepo https://cli.github.com/packages/rpm/gh-cli.repo gh-cli.repo
+  [[ $FAMILY == fedora ]] || add_repo gh-cli gh-cli.repo "[gh-cli]
+name=GitHub CLI
+baseurl=https://cli.github.com/packages/rpm
+enabled=1
+gpgcheck=1
+gpgkey=https://cli.github.com/packages/githubcli-archive-keyring.asc" || return 0
   pkg_install gh
 }
 # ELRepo (EL8-10) : paquet du dépôt extras s'il existe (Rocky, Alma), sinon URL ELRepo.
 app_elrepo() {
   installed elrepo-release && { info "Déjà présent : elrepo-release"; return 0; }
   if pm_available elrepo-release; then run "${PMC[@]}" install elrepo-release     # extras Rocky / Alma
-  else run "${PMC[@]}" install "https://www.elrepo.org/elrepo-release-$EL.el$EL.elrepo.noarch.rpm"; fi
+  else
+    local k=https://www.elrepo.org/RPM-GPG-KEY-v2-elrepo.org
+    (( EL >= 10 )) || k+=" https://www.elrepo.org/RPM-GPG-KEY-elrepo.org"          # ancienne clé, refusée par EL10
+    # shellcheck disable=SC2086  # découpage voulu : deux adresses
+    import_key $k && run "${PMC[@]}" install "https://www.elrepo.org/elrepo-release-$EL.el$EL.elrepo.noarch.rpm"
+  fi
   installed elrepo-release && release_check elrepo-release
   info "ELRepo : noyaux récents disponibles dans le dépôt elrepo-kernel (désactivé par défaut)."
   [[ $FAMILY == ol ]] && note "ELRepo sur Oracle Linux : ses pilotes visent le noyau RHCK, pas le noyau UEK."
@@ -1718,7 +1859,12 @@ app_admin() {
 }
 app_brave() {
   installed brave-browser && { info "Déjà présent : Brave"; return 0; }
-  pm_addrepo https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo brave-browser.repo
+  add_repo brave-browser brave-browser.repo "[brave-browser]
+name=Brave Browser
+baseurl=https://brave-browser-rpm-release.s3.brave.com/\$basearch
+enabled=1
+gpgcheck=1
+gpgkey=https://brave-browser-rpm-release.s3.brave.com/brave-core.asc" || return 0
   run "${PMC[@]}" install brave-browser
 }
 # Bureautique : LibreOffice en RPM, ou en Flatpak quand la distribution ne le fournit plus.
@@ -1758,7 +1904,7 @@ repo_gpgcheck=1
 enabled=1
 gpgcheck=1
 gpgkey=https://rpm.grafana.com/gpg.key
-sslverify=1"
+sslverify=1" || return 0
   if pkg_install grafana; then
     svc_enable grafana-server
     fw_open "Grafana (port 3000)" 3000/tcp
@@ -1778,7 +1924,7 @@ baseurl=https://repository.netdata.cloud/repos/stable/$d/$v/\$basearch/
 enabled=1
 gpgcheck=1
 repo_gpgcheck=1
-gpgkey=https://repository.netdata.cloud/netdatabot.gpg.key"
+gpgkey=https://repository.netdata.cloud/netdatabot.gpg.key" || return 0
   if pkg_install netdata; then
     svc_enable netdata
     fw_open "Netdata (port 19999)" 19999/tcp
@@ -1942,13 +2088,15 @@ ver_postgresql() {
     fi
     return 0
   fi
-  local base=https://download.postgresql.org/pub/repos/yum/reporpms
+  local base=https://download.postgresql.org/pub/repos/yum/reporpms k="$PGDG_KEY-RHEL"
+  [[ $ARCH == aarch64 ]] && k="$PGDG_KEY-AARCH64-RHEL"
   if [[ $FAMILY == fedora ]]; then
-    ensure_release pgdg-fedora-repo "$base/F-$FEDORA_VER-$ARCH/pgdg-fedora-repo-latest.noarch.rpm"
+    ensure_release pgdg-fedora-repo "$k" "$base/F-$FEDORA_VER-$ARCH/pgdg-fedora-repo-latest.noarch.rpm"
   else
-    ensure_release pgdg-redhat-repo "$base/EL-$EL-$ARCH/pgdg-redhat-repo-latest.noarch.rpm"
+    ensure_release pgdg-redhat-repo "$k" "$base/EL-$EL-$ARCH/pgdg-redhat-repo-latest.noarch.rpm"
   fi
   (( EL == 8 || EL == 9 )) && try "${PMC[@]}" module disable postgresql   # sinon le module masque PGDG
+  (( DRY_RUN )) || installed pgdg-redhat-repo || installed pgdg-fedora-repo || return 0
   pkg_install "postgresql$PG_VER-server" "postgresql$PG_VER" "postgresql$PG_VER-contrib"
   note "PostgreSQL $PG_VER : initialiser avec /usr/pgsql-$PG_VER/bin/postgresql-$PG_VER-setup initdb, puis systemctl enable --now postgresql-$PG_VER."
 }
@@ -1974,8 +2122,7 @@ name=Adoptium
 baseurl=https://packages.adoptium.net/artifactory/rpm/$d/$rv/\$basearch
 enabled=1
 gpgcheck=1
-gpgkey=https://packages.adoptium.net/artifactory/api/gpg/key/public"
-    pkg_install "${temurin[@]}"
+gpgkey=https://packages.adoptium.net/artifactory/api/gpg/key/public" && pkg_install "${temurin[@]}"
   fi
   note "Java : choisir la version par défaut avec alternatives --config java."
 }
@@ -2226,14 +2373,14 @@ do_epel() {
       epel7_archive
       return 0 ;;
     ol)   # miroir Oracle + EPEL Fedora en complément (le miroir Oracle est incomplet)
-      ensure_release "oracle-epel-release-el$EL" "oracle-epel-release-el$EL"
+      ensure_release "oracle-epel-release-el$EL" "" "oracle-epel-release-el$EL"
       enable_repos "ol${EL}_developer_EPEL" ;;
   esac
   install_fedora_epel
   epel7_archive
   if (( IS_STREAM && EL == 9 )) && ! installed epel-next-release; then    # recommandé par EPEL pour Stream 9
     if pm_available epel-next-release; then run "${PMC[@]}" install epel-next-release
-    else run "${PMC[@]}" install https://dl.fedoraproject.org/pub/epel/epel-next-release-latest-9.noarch.rpm; fi
+    else import_key "${EPEL_KEY}9" && run "${PMC[@]}" install https://dl.fedoraproject.org/pub/epel/epel-next-release-latest-9.noarch.rpm; fi
   fi
   if (( ! CRB_DONE && EL >= 8 )) && { (( DRY_RUN )) || command -v crb >/dev/null 2>&1; }; then
     try crb enable && CRB_DONE=1      # outil fourni par epel-release
@@ -2266,11 +2413,12 @@ install_fedora_epel() {
   if [[ $FAMILY != rhel && $FAMILY != ol ]] && pm_available epel-release; then by_name=1; fi   # requête en lecture seule
   if (( EL >= 8 )); then
     if (( by_name )); then run "${PMC[@]}" install epel-release
-    else run "${PMC[@]}" install "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$EL.noarch.rpm"; fi
+    else import_key "$EPEL_KEY$EL" && run "${PMC[@]}" install "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$EL.noarch.rpm"; fi
     return
   fi
   # EL7 : EPEL 7 est archivé sur archives.fedoraproject.org
   (( by_name )) && { run "${PMC[@]}" install epel-release; return; }
+  import_key "${EPEL_KEY}7" || return 1
   try "${PMC[@]}" install "https://archives.fedoraproject.org/pub/archive/epel/7/$ARCH/Packages/e/epel-release-7-14.noarch.rpm" && return 0
   info "Création directe du dépôt EPEL 7 (archives)."
   # shellcheck disable=SC2016  # $basearch est une variable yum, pas bash
@@ -2279,36 +2427,40 @@ name=Extra Packages for Enterprise Linux 7 - $basearch (archive)
 baseurl=https://archives.fedoraproject.org/pub/archive/epel/7/$basearch/
 enabled=1
 gpgcheck=1
-gpgkey=https://archives.fedoraproject.org/pub/archive/epel/RPM-GPG-KEY-EPEL-7
-       https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-7'
+gpgkey=https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-7'
 }
 
 # do_thirdparty : Remi, Microsoft et RPM Fusion, avec les adresses propres à Fedora ou EL.
 do_thirdparty() {
   step "Dépôts tiers"
-  local ms="https://packages.microsoft.com/config"
+  local ms="https://packages.microsoft.com/config" k
   if [[ $FAMILY == fedora ]]; then
-    (( ENABLE_REMI )) && ensure_release remi-release "https://rpms.remirepo.net/fedora/remi-release-$FEDORA_VER.rpm"
+    # Remi change de clé chaque année : une même clé sert à deux versions de Fedora (44 et 45 : 2026)
+    (( ENABLE_REMI )) && ensure_release remi-release "$REMI_KEY$(( 2026 + (FEDORA_VER - 44) / 2 ))" "https://rpms.remirepo.net/fedora/remi-release-$FEDORA_VER.rpm"
     if (( ENABLE_MICROSOFT )); then
       if installed packages-microsoft-prod; then info "Déjà présent : packages-microsoft-prod"
+      elif ! import_key "$MS_KEY2"; then :
       elif ! try "${PMC[@]}" install "$ms/fedora/$FEDORA_VER/packages-microsoft-prod.rpm"; then
         info "Pas de configuration Microsoft pour Fedora $FEDORA_VER : celle de RHEL 9 est utilisée."
-        run "${PMC[@]}" install "$ms/rhel/9/packages-microsoft-prod.rpm" && release_check packages-microsoft-prod
+        import_key "$MS_KEY" && run "${PMC[@]}" install "$ms/rhel/9/packages-microsoft-prod.rpm" && release_check packages-microsoft-prod
       else release_check packages-microsoft-prod
       fi
     fi
     if rpmfusion_needed; then
-      ensure_release "rpmfusion-free-release rpmfusion-nonfree-release" \
+      ensure_release "rpmfusion-free-release rpmfusion-nonfree-release" "$FUSION_KEY-free-fedora-2020 $FUSION_KEY-nonfree-fedora-2020" \
         "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$FEDORA_VER.noarch.rpm" \
         "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$FEDORA_VER.noarch.rpm"
       pkg_install rpmfusion-free-release-tainted rpmfusion-nonfree-release-tainted   # libdvdcss...
     fi
   else
-    (( ENABLE_REMI )) && ensure_release remi-release "https://rpms.remirepo.net/enterprise/remi-release-$EL.rpm"
+    k=$REMI_KEY
+    case $EL in 8) k+="2018" ;; 9) k+="2021" ;; 10) k+="2024" ;; esac
+    (( ENABLE_REMI )) && ensure_release remi-release "$k" "https://rpms.remirepo.net/enterprise/remi-release-$EL.rpm"
     local md="rhel/$EL"; [[ $FAMILY == al2023 ]] && md=amazonlinux/2023
-    (( ENABLE_MICROSOFT )) && ensure_release packages-microsoft-prod "$ms/$md/packages-microsoft-prod.rpm"
+    k=$MS_KEY; [[ $FAMILY != al2023 ]] && (( EL >= 10 )) && k=$MS_KEY2
+    (( ENABLE_MICROSOFT )) && ensure_release packages-microsoft-prod "$k" "$ms/$md/packages-microsoft-prod.rpm"
     if rpmfusion_needed; then
-      ensure_release "rpmfusion-free-release rpmfusion-nonfree-release" --nogpgcheck \
+      ensure_release "rpmfusion-free-release rpmfusion-nonfree-release" "$FUSION_KEY-free-el-$EL $FUSION_KEY-nonfree-el-$EL" \
         "https://mirrors.rpmfusion.org/free/el/rpmfusion-free-release-$EL.noarch.rpm" \
         "https://mirrors.rpmfusion.org/nonfree/el/rpmfusion-nonfree-release-$EL.noarch.rpm"
       pkg_install rpmfusion-free-release-tainted rpmfusion-nonfree-release-tainted   # libdvdcss...
@@ -2478,7 +2630,7 @@ do_flatpak() {
   (( ENABLE_FLATPAK )) || return 0
   step "Flatpak"
   if (( ! DRY_RUN )) && ! command -v flatpak >/dev/null 2>&1; then warn "flatpak absent : étape ignorée."; return 0; fi
-  run flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flathub_add
   if [[ $FAMILY == fedora ]] && flatpak remote-modify --help 2>&1 | grep -q -- --no-filter; then
     run flatpak remote-modify --no-filter --enable flathub      # retire le filtre Fedora sur Flathub
   fi
